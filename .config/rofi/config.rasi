@@ -1,0 +1,13 @@
+configuration {
+  modi: "drun,run,filebrowser,window";
+  show-icons: true;
+  icon-theme: "Papirus-Dark";
+  font: "JetBrainsMono Nerd Font 13";
+  drun-display-format: "{name}";
+  matching: "fuzzy";
+  display-drun: "";
+  display-run: "";
+  display-filebrowser: "";
+  display-window: "";
+}
+@theme "rose-pine"

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# up | down | mute   (teclas XF86Audio* do i3). Conta os toques, como o sxmo.
+#   up:   1 = volume+ | 2 = contexto | 3+ ou segurar = menu de janelas
+#   down: 1 = volume- | 2+ = seletor de janelas
+dir=$1
+D="$HOME/.cache/mobile-ui"; mkdir -p "$D"
+SHOW="$HOME/.local/bin/mobile-volshow"
+
+if [ "$dir" = mute ]; then
+  pactl set-sink-mute @DEFAULT_SINK@ toggle
+  [ -x "$SHOW" ] && "$SHOW" >/dev/null 2>&1
+  exit 0
+fi
+
+LOCK="$D/vol.lock"; REP="$D/vol.rep"
+# trava velha (processo morto): limpa depois de 8 s
+if [ -d "$LOCK" ] && [ $(( $(date +%s) - $(stat -c %Y "$LOCK" 2>/dev/null || echo 0) )) -gt 8 ]; then
+  rmdir "$LOCK" 2>/dev/null
+fi
+# ja ha um aperto sendo contado: so registra mais um toque
+if ! mkdir "$LOCK" 2>/dev/null; then echo x >> "$REP"; exit 0; fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+rm -f "$REP"
+
+HOLD=${HOLD:-0.35}; EXTRA=${EXTRA:-0.3}
+count() { if [ -f "$REP" ]; then n=$(wc -l < "$REP"); else n=0; fi; echo $((n)); }
+sleep "$HOLD"
+more=$(count)
+[ "$more" -ge 1 ] && { sleep "$EXTRA"; more=$(count); }   # 2o toque visto: espera um possivel 3o
+taps=$((more + 1))
+rm -f "$REP"
+
+case "$dir:$taps" in
+  up:1|down:1)
+    cur=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | grep -o '[0-9]\+%' | head -1 | tr -d %)
+    if [ -z "$cur" ]; then   # PulseAudio parado: tenta iniciar uma vez
+      pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1; sleep 0.7
+      cur=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | grep -o '[0-9]\+%' | head -1 | tr -d %)
+    fi
+    [ -z "$cur" ] && exit 0
+    if [ "$dir" = up ]; then new=$((cur+5)); [ "$new" -gt 100 ] && new=100
+    else new=$((cur-5)); [ "$new" -lt 0 ] && new=0; fi
+    pactl set-sink-volume @DEFAULT_SINK@ "${new}%"
+    [ "$dir" = up ] && pactl set-sink-mute @DEFAULT_SINK@ 0
+    [ -x "$SHOW" ] && "$SHOW" >/dev/null 2>&1 ;;
+  up:2)  "$HOME/.local/bin/mobile-ctx" >/dev/null 2>&1 & ;;
+  up:*)  "$HOME/.local/bin/mobile-wm" >/dev/null 2>&1 & ;;
+  down:*) "$HOME/.local/bin/mobile-windows" >/dev/null 2>&1 & ;;
+esac

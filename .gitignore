@@ -1,0 +1,7 @@
+*.log
+*.bak*
+.zsh_history
+.bash_history
+*.sock
+.cache/
+node_modules/

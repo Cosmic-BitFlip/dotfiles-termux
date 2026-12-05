@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# alterna o modo de toque do Termux:X11: Direct touch <-> Trackpad
+KEY=touchMode
+cur=$(timeout 5 termux-x11-preference list 2>/dev/null | awk -F'"' -v k="$KEY" '$2==k {print $4; exit}')
+msg() { :; }
+
+[ -n "$cur" ] || { msg "Termux:X11 nao respondeu"; exit 1; }
+
+case "${cur,,}" in
+  *trackpad*) new="Direct touch";  label="direct touch" ;;
+  *)          new="Trackpad";      label="trackpad" ;;
+esac
+
+timeout 5 termux-x11-preference "$KEY:$new" >/dev/null 2>&1
+msg "Toque: $label"

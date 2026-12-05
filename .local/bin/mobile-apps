@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+# abre o SEU launcher atual (mesmo tema), mas em tela cheia (entre as barras)
+. "$HOME/.config/mobile-ui.env" 2>/dev/null
+TOP=${MOBILE_TOP_H:-56}; BOT=${MOBILE_BOT_H:-100}; ROW=${MOBILE_ROW_H:-78}
+pgrep -x rofi >/dev/null && { pkill -x rofi; exit 0; }
+H=$(xrandr 2>/dev/null | sed -n 's/.*current [0-9]* x \([0-9]*\).*/\1/p')
+H=${H:-1600}
+if [ "${MOBILE_APPS_FULL:-0}" = 1 ]; then Y=0; AVAIL=$H; else Y=$TOP; AVAIL=$((H - TOP - BOT)); fi
+ROWS=$(( (AVAIL - 190) / ROW ))
+export MOBILE_FS_STR="window { location: north; anchor: north; x-offset: 0px; y-offset: ${Y}px; width: 100%; height: ${AVAIL}px; border: 0px; border-radius: 0px; } listview { lines: ${ROWS}; scrollbar: true; } scrollbar { width: 34px; handle-width: 34px; handle-color: #31748f; background-color: #26233a; border-radius: 17px; }"
+CMD=$(cat "$HOME/.config/mobile-ui-launcher" 2>/dev/null)
+[ -z "$CMD" ] && CMD="rofi -show drun"
+PATH="$HOME/.local/share/mobile-ui/shim:$PATH" eval "exec $CMD"

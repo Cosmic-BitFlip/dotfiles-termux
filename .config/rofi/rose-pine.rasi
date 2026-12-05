@@ -1,0 +1,42 @@
+* {
+  bg: #191724f2;
+  bg-alt: #26233a;
+  fg: #e0def4;
+  rose: #ebbcba;
+  muted: #6e6a86;
+  background-color: transparent;
+  text-color: @fg;
+}
+window {
+  background-color: @bg;
+  border: 2px;
+  border-color: @bg-alt;
+  border-radius: 18px;
+  width: 92%;
+  padding: 16px;
+  location: center;
+}
+mainbox { children: [inputbar, listview, mode-switcher]; spacing: 16px; }
+inputbar {
+  background-color: @bg-alt;
+  border-radius: 12px;
+  padding: 14px 16px;
+  spacing: 12px;
+  children: [prompt, entry];
+}
+prompt { text-color: @rose; }
+entry { placeholder: "Buscar..."; placeholder-color: @muted; }
+listview { columns: 2; lines: 6; spacing: 8px; scrollbar: false; fixed-height: true; }
+element { padding: 12px; spacing: 12px; border-radius: 12px; }
+element selected.normal { background-color: @bg-alt; }
+element-icon { size: 2.2em; vertical-align: 0.5; }
+element-text { vertical-align: 0.5; }
+mode-switcher { spacing: 10px; }
+button {
+  padding: 14px;
+  border-radius: 12px;
+  background-color: @bg-alt;
+  text-color: @muted;
+  horizontal-align: 0.5;
+}
+button selected { background-color: @rose; text-color: #191724; }

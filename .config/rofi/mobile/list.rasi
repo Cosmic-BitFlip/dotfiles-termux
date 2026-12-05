@@ -1,0 +1,19 @@
+@import "/data/data/com.termux/files/home/.config/rofi/mobile/common.rasi"
+window {
+  location: center;
+  anchor: center;
+  width: 90%;
+  background-color: @bg;
+  border: 2px;
+  border-color: @pine;
+  border-radius: 30px;
+  padding: 20px;
+}
+mainbox { spacing: 12px; children: [ message, listview ]; }
+message { background-color: transparent; padding: 4px 8px 12px 8px; border: 0px 0px 2px 0px; border-color: @overlay; }
+textbox { markup: true; horizontal-align: 0.5; text-color: @fg; }
+listview { columns: 1; lines: 7; dynamic: true; scrollbar: false; spacing: 8px; cycle: false; }
+element { padding: 22px 20px; border-radius: 20px; orientation: horizontal; spacing: 18px; background-color: @overlay; }
+element selected.normal { background-color: @pine; }
+element-icon { size: 0px; }
+element-text { horizontal-align: 0; vertical-align: 0.5; markup: true; }

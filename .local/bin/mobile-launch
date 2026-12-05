@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+c="$1"
+L=(-a android.intent.action.MAIN -c android.intent.category.LAUNCHER)
+case "$c" in
+  */LAUNCHER) p="${c%/LAUNCHER}"
+    am start --user 0 "${L[@]}" -p "$p" >/dev/null 2>&1 \
+    || LD_PRELOAD= /system/bin/am start --user 0 "${L[@]}" -p "$p" >/dev/null 2>&1 \
+    || LD_PRELOAD= monkey -p "$p" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ;;
+  *) am start -n "$c" >/dev/null 2>&1 || LD_PRELOAD= /system/bin/am start -n "$c" >/dev/null 2>&1 ;;
+esac

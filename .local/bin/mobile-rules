@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# regras de workspace: ~/.config/mobile-ui/workspace-rules.conf (classe|workspace)
+# uso: mobile-rules apply | add <classe> <workspace> | class
+CONF="$HOME/.config/mobile-ui/workspace-rules.conf"
+OUT="$HOME/.config/i3/mobile-rules.conf"
+mkdir -p "$(dirname "$CONF")" "$(dirname "$OUT")"
+if [ ! -f "$CONF" ]; then
+  cat > "$CONF" <<'EOT'
+# classe (regex, sem diferenciar maiusculas) | workspace
+firefox|2
+navigator|2
+st-256color|4
+thunar|5
+amberol|6
+mpv|8
+xfce4-settings|10
+lxappearance|10
+EOT
+fi
+apply() {
+  : > "$OUT"
+  while IFS='|' read -r cls ws; do
+    case "$cls" in ''|'#'*) continue;; esac
+    case "$ws" in ''|*[!0-9]*) continue;; esac
+    printf 'for_window [class="(?i)%s"] move to workspace number %s, workspace number %s\n' "$cls" "$ws" "$ws" >> "$OUT"
+  done < "$CONF"
+  i3-msg -q reload 2>/dev/null
+  echo "$(grep -c '^for_window' "$OUT") regras aplicadas"
+}
+case "$1" in
+  add)
+    [ -z "$2" ] || [ -z "$3" ] && { echo "uso: mobile-rules add <classe> <workspace>"; exit 1; }
+    printf '%s|%s\n' "$2" "$3" >> "$CONF"; apply ;;
+  class)
+    sleep 4; xprop -id "$(xdotool getactivewindow)" WM_CLASS ;;
+  apply|"") apply ;;
+  *) echo "uso: mobile-rules apply | add <classe> <workspace> | class" ;;
+esac

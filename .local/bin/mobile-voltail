@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+F="$HOME/.cache/mobile-ui/vol.fifo"
+mkdir -p "${F%/*}"; rm -f "$F"; mkfifo "$F"
+exec 3<>"$F"
+echo ""
+while read -r -u 3 line; do
+  echo "$line"
+  while read -r -t 2 -u 3 line; do echo "$line"; done
+  echo ""
+done

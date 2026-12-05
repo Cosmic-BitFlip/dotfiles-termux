@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Menu do app em foco (acoes em ~/.config/mobile-ui/context.conf)
+CONF="$HOME/.config/mobile-ui/context.conf"
+RASI="$HOME/.config/rofi/mobile/list.rasi"
+SUB='#908caa'; ROSE='#ebbcba'
+
+esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+foco() {   # "id<TAB>classe<TAB>titulo" da janela em foco ("0" se nao ha janela)
+  i3-msg -t get_tree 2>/dev/null | jq -r '
+    [ .. | objects | select(.focused? == true)
+      | [ (.window // 0), (.window_properties.class // ""), (.name // "") ] | @tsv ] | .[0] // empty'
+}
+
+if [ "$1" = "--class" ]; then
+  IFS=$'\t' read -r wid cls name <<< "$(foco)"
+  rofi -e "classe: ${cls:-nenhuma}" -theme "$RASI"
+  exit 0
+fi
+
+pgrep -x rofi >/dev/null && { pkill -x rofi; exit 0; }
+command -v jq >/dev/null 2>&1 || { rofi -e "Instale:  pkg install jq" -theme "$RASI"; exit 1; }
+
+IFS=$'\t' read -r wid cls name <<< "$(foco)"
+if [ -z "$wid" ] || [ "$wid" = 0 ] || [ -z "$cls" ]; then   # sem app em foco -> lista de apps
+  exec "$HOME/.local/bin/mobile-apps"
+fi
+
+rows=(); acts=()
+while IFS='|' read -r c l a; do
+  case "$c" in ''|'#'*) continue ;; esac
+  [ "$c" = '*' ] || [ "${c,,}" = "${cls,,}" ] || continue
+  l=${l#"${l%%[![:space:]]*}"}; l=${l%"${l##*[![:space:]]}"}
+  a=${a#"${a%%[![:space:]]*}"}; a=${a%"${a##*[![:space:]]}"}
+  [ -n "$l" ] && [ -n "$a" ] || continue
+  if [ "${a:0:1}" = '!' ]; then rows+=("$(esc "$l")")
+  else rows+=("$(esc "$l")   <span foreground='$SUB'>$(esc "$a")</span>"); fi
+  acts+=("$a")
+done < "$CONF"
+
+t=${name:0:36}; [ "${#name}" -gt 36 ] && t+="…"
+mesg="<b>$(esc "$cls")</b>   <span foreground='$SUB'>$(esc "$t")</span>"
+if [ "${#rows[@]}" -eq 0 ]; then
+  rofi -e "Sem acoes para '$cls'. Edite ~/.config/mobile-ui/context.conf" -theme "$RASI"; exit 0
+fi
+
+sel=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -no-custom -markup-rows -format i -p "" -mesg "$mesg" \
+        -theme "$RASI" -me-select-entry '' -me-accept-entry MousePrimary) || exit 0
+a=${acts[$sel]}
+i3-msg -q "[id=$wid] focus" >/dev/null 2>&1; sleep 0.15
+if [ "${a:0:1}" = '!' ]; then bash -c "${a:1}" >/dev/null 2>&1 &
+else xdotool key --clearmodifiers "$a"; fi

@@ -1,0 +1,8 @@
+#!/bin/sh
+export DISPLAY=${DISPLAY:-:0}
+W=$(xdotool getactivewindow 2>/dev/null) || exec "$HOME/.local/bin/mobile-context" "$@"
+C=$(xprop -id "$W" WM_CLASS 2>/dev/null | tr 'A-Z' 'a-z')
+case "$C" in
+  *'"st"'*|*st-256color*|*alacritty*|*xterm*|*foot*) exec "$HOME/.local/bin/mobile-appmenu";;
+  *) exec "$HOME/.local/bin/mobile-context" "$@";;
+esac

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# le o cache feito pelo mobile-statusd (nao chama o Termux:API direto)
+j=$(cat "${CACHE_DIR:-$HOME/.cache/mobile-ui}/battery" 2>/dev/null)
+[ -z "$j" ] && exit 0
+p=$(echo "$j" | grep -o '"percentage":[0-9]*' | cut -d: -f2)
+st=$(echo "$j" | grep -o '"status":"[A-Z_]*"' | cut -d'"' -f4)
+[ -z "$p" ] && exit 0
+B4=$'\xef\x89\x80'; B3=$'\xef\x89\x81'; B2=$'\xef\x89\x82'; B1=$'\xef\x89\x83'; B0=$'\xef\x89\x84'; BOLT=$'\xef\x83\xa7'
+if   [ "$p" -ge 88 ]; then ico=$B4
+elif [ "$p" -ge 63 ]; then ico=$B3
+elif [ "$p" -ge 38 ]; then ico=$B2
+elif [ "$p" -ge 13 ]; then ico=$B1
+else ico=$B0; fi
+if [ "$st" = CHARGING ] || [ "$st" = FULL ]; then
+  echo "%{F#9ccfd8}%{T2}$BOLT$ico%{T-}%{F-} $p%"
+elif [ "$p" -le 20 ]; then
+  echo "%{F#eb6f92}%{T2}$ico%{T-} $p%{F-}%"
+else
+  echo "%{F#ebbcba}%{T2}$ico%{T-}%{F-} $p%"
+fi
