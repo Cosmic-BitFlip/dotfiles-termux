@@ -1,4 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/bash
-export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"
-export MOZ_WEBRENDER=1
-exec nice -n 5 firefox "$@"

@@ -1,0 +1,11 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# nunca deixa open/open-many criar um 2o daemon: sem daemon vivo, recusa
+R=/data/data/com.termux/files/usr/bin/eww
+case "$1" in
+  daemon|ping|--version|help) exec "$R" "$@";;
+esac
+timeout --foreground -s KILL 6 "$R" ping </dev/null >/dev/null 2>&1 || { echo "eww: sem daemon" >&2; exit 1; }
+if command -v flock >/dev/null 2>&1; then
+  exec flock -o -w 10 "${XDG_CACHE_HOME:-$HOME/.cache}/tx/eww.lock" "$R" "$@"
+fi
+exec "$R" "$@"

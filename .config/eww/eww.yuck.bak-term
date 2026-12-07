@@ -1,0 +1,100 @@
+;; ===== dados (so rodam enquanto o widget que usa estiver aberto) =====
+(deflisten ws :initial "1" `tx-ctl ws`)
+(defpoll bat :interval "60s" :initial "{\"p\":0,\"s\":\"\",\"t\":\"?\"}" `tx-ctl bat`)
+(defpoll wth :interval "20m" :initial "{\"t\":\"?\",\"c\":\"\",\"f\":\"\",\"w\":\"\",\"h\":\"\",\"l\":\"\"}" `tx-ctl weather`)
+(defpoll sys :interval "5s" :initial "{\"ram\":\"\",\"ramp\":0,\"disk\":\"\",\"diskp\":0}" `tx-ctl sys`)
+(defpoll vol :interval "4s" :initial "50" `tx-ctl vol`)
+(defpoll bri :interval "4s" :initial "100" `tx-ctl bri`)
+(defpoll tog :interval "4s" :initial "{\"torch\":0,\"pad\":0,\"dnd\":0}" `tx-ctl toggles`)
+(defpoll win :interval "2s" :initial "" `tx-ctl win`)
+(defpoll clock :interval "10s" `date +%H:%M`)
+(defvar rev false)
+(defvar apps "(box)")
+
+;; ===== barra (meio vazio = cutout) =====
+(defwindow bar
+  :monitor 0 :windowtype "dock" :stacking "fg"
+  :reserve (struts :side "top" :distance "56px")
+  :geometry (geometry :x "0" :y "0" :width "100%" :height "56px" :anchor "top center")
+  (box :class "bar" :space-evenly false
+    (box :class "pill" :halign "start" :space-evenly false
+      (button :timeout "3s" :class "menu" :onclick "tx-ctl toggle apps" "")
+      (box :space-evenly false
+        (for i in "[1,2,3,4]"
+          (button :timeout "3s" :class {ws == i ? "dot on" : "dot"} :onclick "i3-msg -q workspace number ${i}" "")))
+      (button :timeout "3s" :class "ico" :onclick "tx-ctl kbd" "")
+      (button :timeout "3s" :class "ico" :onclick "tx-ctl toggle win" ""))
+    (box :hexpand true)
+    (box :class "pill" :halign "end" :space-evenly false
+      (button :timeout "3s" :class "ico" :onclick "tx-ctl toggle weather" " ${wth.t}")
+      (button :timeout "3s" :class {bat.s == "CHARGING" ? "ico chg" : bat.p <= 20 ? "ico low" : "ico"} :onclick "tx-ctl toggle sys" " ${bat.p}%")
+      (button :timeout "3s" :class "ico" :onclick "tx-ctl toggle tools" "")
+      (button :timeout "3s" :class "ico" :onclick "tx-ctl toggle cal" clock))))
+
+;; ===== base dos menus (desliza pra baixo) =====
+(defwidget panel []
+  (revealer :reveal rev :transition "slidedown" :duration "250ms"
+    (box :class "panel" :orientation "v" :space-evenly false (children))))
+
+(defwindow closer
+  :monitor 0 :windowtype "normal" :focusable false :stacking "fg"
+  :geometry (geometry :x "0" :y "56px" :width "100%" :height "100%")
+  (eventbox :timeout "3s" :onclick "tx-ctl close" (box :class "closer")))
+
+(defwindow apps
+  :monitor 0 :windowtype "normal" :wm-ignore false :focusable true :stacking "fg"
+  :geometry (geometry :x "8px" :y "64px" :width "440px" :height "620px" :anchor "top left")
+  (panel
+    (input :timeout "3s" :class "q" :onchange "eww update apps=\"$(tx-ctl search {})\"")
+    (scroll :vscroll true :hscroll false :height 520 (literal :content apps))))
+
+(defwindow win
+  :monitor 0 :windowtype "normal" :focusable false :stacking "fg"
+  :geometry (geometry :x "8px" :y "64px" :width "440px" :height "330px" :anchor "top right")
+  (panel
+    (label :class "sub" :text "em foco")
+    (label :class "focus" :limit-width 26 :text win)
+    (box :class "row" :homogeneous true
+      (button :timeout "3s" :onclick "i3-msg -q layout default" "Tile")
+      (button :timeout "3s" :onclick "i3-msg -q layout tabbed" "Abas")
+      (button :timeout "3s" :onclick "i3-msg -q layout stacking" "Pilha")
+      (button :timeout "3s" :onclick "i3-msg -q floating toggle" "Flutuar"))
+    (box :class "row" :homogeneous true
+      (button :timeout "3s" :onclick "i3-msg -q split h" "Div H")
+      (button :timeout "3s" :onclick "i3-msg -q split v" "Div V")
+      (button :timeout "3s" :onclick "i3-msg -q fullscreen toggle" "Cheia"))
+    (button :timeout "3s" :class "danger" :onclick "tx-ctl closewin" "  Fechar janela")))
+
+(defwindow weather
+  :monitor 0 :windowtype "normal" :focusable false :stacking "fg"
+  :geometry (geometry :x "8px" :y "64px" :width "440px" :height "240px" :anchor "top right")
+  (panel
+    (label :class "big" :text "${wth.t}")
+    (label :text "${wth.c}")
+    (label :class "sub" :text "sensação ${wth.f}  ·  vento ${wth.w}  ·  umidade ${wth.h}")
+    (label :class "sub" :text "${wth.l}")))
+
+(defwindow sys
+  :monitor 0 :windowtype "normal" :focusable false :stacking "fg"
+  :geometry (geometry :x "8px" :y "64px" :width "440px" :height "330px" :anchor "top right")
+  (panel
+    (label :class "big" :text "${bat.p}%")
+    (label :class "sub" :text "${bat.s}  ·  ${bat.t}°C")
+    (box :class "stat" :orientation "v" (label :xalign 0 :text "RAM  ${sys.ram}") (progress :value {sys.ramp}))
+    (box :class "stat" :orientation "v" (label :xalign 0 :text "Armazenamento  ${sys.disk}") (progress :value {sys.diskp}))))
+
+(defwindow tools
+  :monitor 0 :windowtype "normal" :focusable false :stacking "fg"
+  :geometry (geometry :x "8px" :y "64px" :width "440px" :height "300px" :anchor "top right")
+  (panel
+    (box :class "sl" :space-evenly false (label :class "si" :text "") (scale :timeout "3s" :hexpand true :min 0 :max 100 :value vol :onchange "tx-ctl vol {}"))
+    (box :class "sl" :space-evenly false (label :class "si" :text "") (scale :timeout "3s" :hexpand true :min 20 :max 100 :value bri :onchange "tx-ctl bri {}"))
+    (box :class "row" :homogeneous true
+      (button :timeout "3s" :class {tog.torch == 1 ? "on" : ""} :onclick "tx-ctl torch" "")
+      (button :timeout "3s" :class {tog.pad == 1 ? "on" : ""} :onclick "tx-ctl touchmode" "")
+      (button :timeout "3s" :class {tog.dnd == 1 ? "on" : ""} :onclick "tx-ctl dnd" ""))))
+
+(defwindow cal
+  :monitor 0 :windowtype "normal" :focusable false :stacking "fg"
+  :geometry (geometry :x "8px" :y "64px" :width "440px" :height "380px" :anchor "top right")
+  (panel (calendar :class "cal")))

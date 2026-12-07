@@ -1,4 +1,0 @@
-@import "/data/data/com.termux/files/home/.config/rofi/mobile/list.rasi"
-configuration { window-format: "{c}   {t}"; }
-listview { lines: 7; scrollbar: true; }
-element-icon { size: 52px; }

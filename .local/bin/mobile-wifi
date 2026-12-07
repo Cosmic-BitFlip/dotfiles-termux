@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# le o cache feito pelo mobile-statusd (nao chama o Termux:API direto)
-W=$'\xef\x87\xab'
-j=$(cat "${CACHE_DIR:-$HOME/.cache/mobile-ui}/wifi" 2>/dev/null)
-if echo "$j" | grep -q '"supplicant_state":"COMPLETED"'; then
-  echo "%{F#ebbcba}%{T2}$W%{T-}%{F-}"
-else
-  echo "%{F#6e6a86}%{T2}$W%{T-}%{F-}"
-fi
