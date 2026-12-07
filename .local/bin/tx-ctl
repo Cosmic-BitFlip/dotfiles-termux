@@ -147,11 +147,17 @@ start_eww(){
   for i in 1 2 3 4 5 6 7 8; do sleep 1; timeout --foreground -s KILL 3 $R ping </dev/null >/dev/null 2>&1 && break; done
   timeout 10 eww open bar >/dev/null 2>&1
 }
+wallset(){
+  local g w="$HOME/.config/wallpaper"
+  g=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'); set -- $g
+  [ "${1:-0}" -gt "${2:-0}" ] && [ -f "$HOME/.config/wallpaper-land" ] && w="$HOME/.config/wallpaper-land"
+  if [ -f "$w" ]; then hsetroot -cover "$w"; else hsetroot -solid '#191724'; fi
+}
 boot(){
   for p in $(pgrep -f "tx-ctl boot"); do [ "$p" != "$$" ] && kill "$p" 2>/dev/null; done
   xrdb -merge ~/.Xresources 2>/dev/null
   if command -v hsetroot >/dev/null; then
-    if [ -f ~/.config/wallpaper ]; then hsetroot -cover ~/.config/wallpaper; else hsetroot -solid '#191724'; fi
+    wallset
   else xsetroot -solid '#191724'; fi
   pkill -x xcompmgr; xcompmgr -n &
   pgrep -x dunst >/dev/null || dunst &
@@ -169,7 +175,7 @@ boot(){
     if [ "$nb" -gt 1 ]; then timeout 5 eww close-all; sleep 1; timeout 10 eww open bar >/dev/null 2>&1
     elif [ "$nb" -eq 0 ]; then timeout 10 eww open bar >/dev/null 2>&1; fi
     r=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]* x [0-9]*\).*/\1/p')
-    [ -n "$old" ] && [ "$r" != "$old" ] && { timeout 5 eww close-all; sleep 1; timeout 10 eww open bar; }
+    [ -n "$old" ] && [ "$r" != "$old" ] && { wallset; timeout 5 eww close-all; sleep 1; timeout 10 eww open bar; }
     old=$r
   done
 }
