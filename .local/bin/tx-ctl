@@ -155,6 +155,7 @@ boot(){
   else xsetroot -solid '#191724'; fi
   pkill -x xcompmgr; xcompmgr -n &
   pgrep -x dunst >/dev/null || dunst &
+  pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
   pgrep -x pulseaudio >/dev/null || pulseaudio --start --exit-idle-time=-1
   if ! timeout --foreground -s KILL 3 /data/data/com.termux/files/usr/bin/eww ping </dev/null >/dev/null 2>&1; then start_eww; else timeout 10 eww open bar >/dev/null 2>&1; fi
   old=
