@@ -1,7 +1,7 @@
 #!/bin/sh
 # Espelha as notificações do Android no dunst.
 # Precisa do app Termux:API e da permissão de acesso a notificações para ele.
-seen="${TMPDIR:-/tmp}/tx-notif-seen"
+seen="$HOME/.cache/tx/notif-seen"; mkdir -p "${seen%/*}"
 # marca as que já existem ao iniciar, para não despejar tudo de uma vez
 termux-notification-list 2>/dev/null | jq -r '.[].key' > "$seen" 2>/dev/null || : > "$seen"
 while :; do
