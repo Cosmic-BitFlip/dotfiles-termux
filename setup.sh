@@ -14,7 +14,7 @@ pkg install -y \
   i3 eww dunst xcompmgr st xdotool \
   xorg-xrdb xorg-xprop xorg-xrandr xorg-xsetroot xorg-setxkbmap \
   pulseaudio papirus-icon-theme ttf-nerd-fonts-symbols fontconfig fontconfig-utils \
-  firefox pcmanfm mpv maim xclip imagemagick jq ripgrep git curl unzip \
+  virglrenderer-android mesa-demos firefox pcmanfm mpv maim xclip imagemagick jq ripgrep git curl unzip \
   clang make pkg-config imlib2 libx11 libxft libxinerama libxtst freetype
 
 say "fonte JetBrainsMono Nerd Font"

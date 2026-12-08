@@ -16,6 +16,11 @@ if ! pgrep -f "termux-x11 .*:0" >/dev/null 2>&1; then
   for _ in $(seq 1 50); do xrandr >/dev/null 2>&1 && break; sleep 0.2; done
 fi
 (timeout 5 termux-x11-preference "fullscreen:true" "showAdditionalKbd:false" >/dev/null 2>&1 &)
+# GPU: VirGL (Mali via Android). Zink nao funciona no termux-x11.
+if command -v virgl_test_server_android >/dev/null 2>&1; then
+  pgrep -f virgl_test_server >/dev/null 2>&1 || { (virgl_test_server_android >"$L/virgl.log" 2>&1 &); sleep 1; }
+  pgrep -f virgl_test_server >/dev/null 2>&1 && export GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.0
+fi
 if ! pgrep -x i3 >/dev/null 2>&1; then
   if command -v dbus-launch >/dev/null 2>&1; then
     nohup dbus-launch --exit-with-session i3 -c "$HOME/.config/i3/config" >"$L/i3.log" 2>&1 &
