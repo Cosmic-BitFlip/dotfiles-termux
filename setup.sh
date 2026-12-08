@@ -34,13 +34,15 @@ fi
 
 if ! command -v svkbd-mobile-intl >/dev/null; then
   say "svkbd-mobile-intl (compilando)"
-  git clone -q --depth 1 https://github.com/smlavine/svkbd.git "$T/svkbd" \
-    && make -C "$T/svkbd" LAYOUT=mobile-intl X11INC="$PREFIX/include" X11LIB="$PREFIX/lib" FREETYPEINC="$PREFIX/include/freetype2" \
+  git clone -q https://github.com/smlavine/svkbd.git "$T/svkbd" \
+    && git -C "$T/svkbd" checkout -q 37bfdd7 \
+    && git -C "$T/svkbd" apply "$R/svkbd/custom.patch" \
+    && make -C "$T/svkbd" CC=clang LAYOUT=mobile-intl X11INC="$PREFIX/include" X11LIB="$PREFIX/lib" FREETYPEINC="$PREFIX/include/freetype2" \
     && install -m755 "$T/svkbd/svkbd-mobile-intl" "$PREFIX/bin/" || echo "AVISO: svkbd falhou"
 fi
 
 say "arquivos (backup do que existir em $B)"
-cd "$R" && find . -type f ! -path './.git/*' ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
+cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
   f=${f#./}; d=$HOME/$f
   [ -e "$d" ] && { mkdir -p "$B/$(dirname "$f")"; cp -p "$d" "$B/$f"; }
   mkdir -p "$(dirname "$d")"; cp -p "$f" "$d"
