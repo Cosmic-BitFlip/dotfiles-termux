@@ -18,8 +18,14 @@ fi
 (timeout 5 termux-x11-preference "fullscreen:true" "showAdditionalKbd:false" >/dev/null 2>&1 &)
 # GPU: VirGL (Mali via Android). Zink nao funciona no termux-x11.
 if command -v virgl_test_server_android >/dev/null 2>&1; then
-  pgrep -f virgl_test_server >/dev/null 2>&1 || { (virgl_test_server_android >"$L/virgl.log" 2>&1 &); sleep 1; }
-  pgrep -f virgl_test_server >/dev/null 2>&1 && export GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.0
+  vprobe() { GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.0 timeout 8 glxinfo -B </dev/null 2>&1 | grep -q 'renderer string: virgl'; }
+  vstart() { pkill -f virgl_test_server 2>/dev/null; sleep 0.3; (virgl_test_server_android >"$L/virgl.log" 2>&1 &); sleep 1; }
+  pgrep -f virgl_test_server >/dev/null 2>&1 || vstart
+  if timeout 3 xset q >/dev/null 2>&1; then
+    { vprobe || { vstart; vprobe; }; } && export GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.0
+  else
+    pgrep -f virgl_test_server >/dev/null 2>&1 && export GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.0
+  fi
 fi
 if ! pgrep -x i3 >/dev/null 2>&1; then
   if command -v dbus-launch >/dev/null 2>&1; then
