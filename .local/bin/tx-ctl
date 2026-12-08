@@ -143,7 +143,7 @@ close(){
 
 start_eww(){
   R=/data/data/com.termux/files/usr/bin/eww
-  setsid $R daemon --no-daemonize >"$TMPDIR/eww-daemon.log" 2>&1 </dev/null &
+  setsid env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE $R daemon --no-daemonize >"$TMPDIR/eww-daemon.log" 2>&1 </dev/null &
   for i in 1 2 3 4 5 6 7 8; do sleep 1; timeout --foreground -s KILL 3 $R ping </dev/null >/dev/null 2>&1 && break; done
   timeout 10 eww open bar >/dev/null 2>&1
 }
