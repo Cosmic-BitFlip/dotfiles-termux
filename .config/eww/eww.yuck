@@ -93,7 +93,7 @@
       (button :timeout "3s" :class {tog.torch == 1 ? "on" : ""} :onclick "tx-ctl torch" "")
       (button :timeout "3s" :class {tog.pad == 1 ? "on" : ""} :onclick "tx-ctl touchmode" "")
       (button :timeout "3s" :class {tog.dnd == 1 ? "on" : ""} :onclick "tx-ctl dnd" "")
-      (button :timeout "3s" :onclick "setsid -f kitty >/dev/null 2>&1; tx-ctl close" ""))))
+      (button :timeout "3s" :onclick "setsid -f st >/dev/null 2>&1; tx-ctl close" ""))))
 
 (defwindow cal
   :monitor 0 :windowtype "normal" :focusable false :stacking "fg"
