@@ -57,7 +57,7 @@ PanelWindow {
     aberto = true
   }
   function aplicarWallpaper(arquivo, destino) {
-    Quickshell.execDetached(["sh", "-c", 'cp "$1" "$HOME/.config/$2" && tx-ctl wallset', "sh", arquivo, destino])
+    Quickshell.execDetached(["sh", "-c", 'cp "$1" "$HOME/.config/$2" && mkdir -p "$HOME/.cache/tx" && echo "$1" > "$HOME/.cache/tx/sel-$2" && tx-ctl wallset', "sh", arquivo, destino])
   }
 
   // ---------- componentes reutilizáveis ----------
@@ -127,6 +127,9 @@ PanelWindow {
     property string destino: ""        // arquivo que o wallset lê
     property int larg: 110
     property int alt: 190
+    property string sel: ""
+    Process { running: true; command: ["sh", "-c", 'cat "$HOME/.cache/tx/sel-' + tira.destino + '" 2>/dev/null']
+      stdout: StdioCollector { onStreamFinished: tira.sel = text.trim() } }
     height: alt; orientation: ListView.Horizontal; spacing: 10; clip: true
     model: FolderListModel {
       folder: "file://" + Quickshell.env("HOME") + "/.config/" + tira.pasta
@@ -136,10 +139,10 @@ PanelWindow {
       required property url fileUrl
       required property string filePath
       width: tira.larg; height: tira.alt; radius: 14; color: bar.cCartao
-      border.width: 2; border.color: bar.cCartao
+      border.width: 3; border.color: tira.sel === filePath ? bar.cRose : bar.cCartao
       Image { anchors.fill: parent; anchors.margins: 2; source: parent.fileUrl; asynchronous: true
         fillMode: Image.PreserveAspectCrop; sourceSize.width: tira.larg * 2; sourceSize.height: tira.alt * 2 }
-      MouseArea { anchors.fill: parent; onClicked: bar.aplicarWallpaper(parent.filePath, tira.destino) }
+      MouseArea { anchors.fill: parent; onClicked: { tira.sel = parent.filePath; bar.aplicarWallpaper(parent.filePath, tira.destino) } }
     }
   }
 
@@ -388,16 +391,62 @@ PanelWindow {
 
     // --- configurações ---
     Item {
+      id: cfg
       visible: bar.vista === "config"
       anchors.fill: parent; anchors.margins: 14
+      property string sub: ""      // "" = menu | tiling | wall | sessao
+      property string armado: ""   // botão perigoso esperando o segundo toque
+      Timer { id: rearma; interval: 3000; onTriggered: cfg.armado = "" }
       Row { id: cabCfg; spacing: 14; height: 44
-        Icone { glifo: "\uf053"; cor: bar.cRose; onToque: bar.vista = "paginas" }
-        Txt { text: "\uf013  Configurações"; color: bar.cRose; font.bold: true; anchors.verticalCenter: parent.verticalCenter } }
-      Column { anchors.top: cabCfg.bottom; anchors.topMargin: 8; width: parent.width; spacing: 8
-        Txt { text: "\uf10b  Wallpaper retrato"; color: bar.cSub; font.pixelSize: 16 }
+        Icone { glifo: "\uf053"; cor: bar.cRose; onToque: { if (cfg.sub !== "") cfg.sub = ""; else bar.vista = "paginas" } }
+        Txt { text: "\uf013  " + (cfg.sub === "tiling" ? "Tiling" : cfg.sub === "wall" ? "Wallpaper" : cfg.sub === "sessao" ? "Sessão" : "Configurações")
+              color: bar.cRose; font.bold: true; anchors.verticalCenter: parent.verticalCenter } }
+      Grid { visible: cfg.sub === ""; anchors.top: cabCfg.bottom; anchors.topMargin: 16; columns: 2; spacing: 12
+        Icone { glifo: "\uf009  Tiling"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tiling" }
+        Icone { glifo: "\uf03e  Wallpaper"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "wall" }
+        Icone { glifo: "\uf011  Sessão"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "sessao" }
+      }
+      Column { visible: cfg.sub === "tiling"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; width: parent.width; spacing: 10
+        Txt { text: "layout das janelas deste workspace"; color: bar.cSub; font.pixelSize: 16 }
+        Grid { columns: 2; spacing: 10
+          Repeater {
+            model: [ { t: "\uf0db  lado a lado", c: "splith" }, { t: "\uf0c9  empilhado", c: "splitv" },
+                     { t: "\uf24d  abas", c: "tabbed" }, { t: "\uf0e8  pilha", c: "stacking" } ]
+            Icone { required property var modelData; glifo: modelData.t; largura: 333; alto: 64; tamanho: 22; fundo: bar.cCartao
+              onToque: Quickshell.execDetached(["i3-msg", "-q", '[workspace="__focused__"] layout ' + modelData.c]) }
+          }
+        }
+        Txt { text: "espaço entre janelas"; color: bar.cSub; font.pixelSize: 16 }
+        Row { spacing: 10
+          Repeater {
+            model: [0, 4, 8, 14]
+            Icone { required property int modelData; glifo: String(modelData); largura: 159; alto: 56; tamanho: 22; fundo: bar.cCartao
+              onToque: Quickshell.execDetached(["i3-msg", "-q", "gaps inner all set " + modelData]) }
+          }
+        }
+      }
+      Column { visible: cfg.sub === "wall"; anchors.top: cabCfg.bottom; anchors.topMargin: 8; width: parent.width; spacing: 8
+        Txt { text: "\uf10b  retrato"; color: bar.cSub; font.pixelSize: 16 }
         Tira { width: parent.width; pasta: "wallpapers-v"; destino: "wallpaper" }
-        Txt { text: "\uf108  Wallpaper paisagem"; color: bar.cSub; font.pixelSize: 16 }
+        Txt { text: "\uf108  paisagem"; color: bar.cSub; font.pixelSize: 16 }
         Tira { width: parent.width; pasta: "wallpapers-h"; destino: "wallpaper-land"; larg: 190; alt: 110 }
+      }
+      Grid { visible: cfg.sub === "sessao"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; columns: 2; spacing: 10
+        Icone { glifo: "\uf120  abrir Termux"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+          onToque: { bar.aberto = false
+            Quickshell.execDetached(["sh", "-c", 'f=$(grep -lx "Name=Termux" "$PREFIX"/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop 2>/dev/null | head -1); e=$(grep -m1 "^Exec=" "$f" 2>/dev/null | cut -c6- | sed "s/ *%[a-zA-Z]//g"); if [ -n "$e" ]; then timeout --foreground -s KILL 20 sh -c "$e" </dev/null >/dev/null 2>&1; else timeout -s KILL 10 am start -n com.termux/.app.TermuxActivity </dev/null >/dev/null 2>&1; fi']) } }
+        Icone { glifo: "\uf021  reiniciar barras"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+          onToque: { bar.aberto = false; Quickshell.execDetached(["pkill", "-x", "quickshell"]) } }
+        Icone { glifo: cfg.armado === "tudo" ? "\uf071  toque de novo" : "\uf01e  reiniciar tudo"; largura: 333; alto: 72; tamanho: 22
+          cor: bar.cLove; fundo: cfg.armado === "tudo" ? "#66eb6f92" : "#33eb6f92"
+          onToque: { if (cfg.armado === "tudo") { cfg.armado = ""; bar.aberto = false
+              Quickshell.execDetached(["setsid", "-f", "sh", "-c", 'pkill -x quickshell; pkill -x dunst; pkill -x xcompmgr; i3-msg -q restart; sleep 1; exec tx-ctl boot </dev/null >/dev/null 2>&1'])
+            } else { cfg.armado = "tudo"; rearma.restart() } } }
+        Icone { glifo: cfg.armado === "fechar" ? "\uf071  toque de novo" : "\uf00d  fechar todas as janelas"; largura: 333; alto: 72; tamanho: 20
+          cor: bar.cLove; fundo: cfg.armado === "fechar" ? "#66eb6f92" : "#33eb6f92"
+          onToque: { if (cfg.armado === "fechar") { cfg.armado = ""; bar.aberto = false
+              Quickshell.execDetached(["i3-msg", "-q", '[class="^(?!quickshell$|svkbd$).*$"] kill'])
+            } else { cfg.armado = "fechar"; rearma.restart() } } }
       }
     }
   }
