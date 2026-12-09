@@ -6,7 +6,7 @@ TX_CITY=""                    # cidade do clima (vazio = pelo IP)
 TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
 
 # comandos que podem demorar rodam em segundo plano: quem chamou não espera
-case $1 in kbd|launch|torch|touchmode|dnd)
+case $1 in kbd|launch|torch|touchmode|dnd|wallcache)
   if [ -z "$TX_BG" ]; then TX_BG=1 nohup "$0" "$@" </dev/null >/dev/null 2>&1 & exit 0; fi;;
 esac
 
@@ -95,11 +95,36 @@ launch(){  # tx-ctl launch "Nome" "comando": abre o app e sobe ele nos recentes
 }
 
 # ---- sessão ----
+# wallpaper: a escolha fica em ~/.config/tx/wall-v e wall-h (o setup.sh não mexe);
+# sem escolha, usa os padrões ~/.config/wallpaper e wallpaper-land.
+# Cada imagem é reduzida uma vez para o tamanho da tela (cache) e a troca vira instantânea.
+wallimg(){  # wallimg <arquivo> <larg> <alt> -> imprime o caminho a usar
+  local f=$1 c im
+  c="$C/wall/$(printf %s "$f$(stat -c %Y "$f")" | cksum | cut -d' ' -f1)-$2x$3.jpg"
+  if [ ! -f "$c" ]; then
+    im=$(command -v magick || command -v convert) || { echo "$f"; return; }
+    mkdir -p "$C/wall"
+    "$im" "$f" -resize "$2x$3^" -gravity center -extent "$2x$3" -quality 90 "$c.t.jpg" 2>/dev/null \
+      && mv "$c.t.jpg" "$c" || { rm -f "$c.t.jpg"; echo "$f"; return; }
+  fi
+  echo "$c"
+}
 wallset(){
-  local g w="$HOME/.config/wallpaper"
+  local g f W H
+  g=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'); set -- $g; W=${1:-0}; H=${2:-0}
+  if [ "$W" -gt "$H" ]; then f=$(cat "$HOME/.config/tx/wall-h" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper-land"
+  else f=$(cat "$HOME/.config/tx/wall-v" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper"; fi
+  if [ -f "$f" ]; then
+    [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
+    hsetroot -cover "$f"
+  else hsetroot -solid '#191724'; fi
+}
+wallcache(){  # pré-gera o cache das pastas (o Quickshell chama ao abrir o picker)
+  local g a b f
   g=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'); set -- $g
-  [ "${1:-0}" -gt "${2:-0}" ] && [ -f "$HOME/.config/wallpaper-land" ] && w="$HOME/.config/wallpaper-land"
-  if [ -f "$w" ]; then hsetroot -cover "$w"; else hsetroot -solid '#191724'; fi
+  [ "${1:-0}" -gt 0 ] || return; a=$(( $1 > $2 ? $1 : $2 )); b=$(( $1 > $2 ? $2 : $1 ))
+  for f in "$HOME"/.config/wallpapers-v/*.{jpg,jpeg,png}; do [ -f "$f" ] && wallimg "$f" "$b" "$a" >/dev/null; done
+  for f in "$HOME"/.config/wallpapers-h/*.{jpg,jpeg,png}; do [ -f "$f" ] && wallimg "$f" "$a" "$b" >/dev/null; done
 }
 bar_start(){  # barra e painéis; sem VirGL (ele derruba clientes Qt/GTK)
   pgrep -x quickshell >/dev/null && return
@@ -115,7 +140,7 @@ boot(){
   pkill -x xcompmgr; xcompmgr -n &
   dunstctl is-paused >/dev/null 2>&1 || dunst &
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
-  pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; }
+  timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; }
   old=
   while sleep 3; do
     bar_start
@@ -126,6 +151,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|dnd|kbd) "$@";;
+  boot|wallset|wallcache|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|dnd|kbd) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

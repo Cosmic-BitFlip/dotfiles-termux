@@ -33,6 +33,12 @@ fi
 mkdir -p "$HOME/.cache"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$HOME/.cache/tx-bus"
 pgrep -f 'dbus-daemon.*tx-bus' >/dev/null || { rm -f "$HOME/.cache/tx-bus"; dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork; }
+# audio: pulseaudio com TCP em 127.0.0.1 (log em ~/.tx-home/pulse.log)
+if ! timeout 3 pactl info >/dev/null 2>&1; then
+  pkill -x pulseaudio 2>/dev/null; sleep 0.3
+  pulseaudio -D --exit-idle-time=-1 --log-target="file:$L/pulse.log" \
+    --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1" >>"$L/pulse.log" 2>&1
+fi
 "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 if ! pgrep -x i3 >/dev/null 2>&1; then
   nohup i3 -c "$HOME/.config/i3/config" >"$L/i3.log" 2>&1 &

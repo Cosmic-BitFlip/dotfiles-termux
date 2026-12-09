@@ -70,7 +70,7 @@ PanelWindow {
   Timer { id: posP; interval: 150; onTriggered: bar.posJanela("tx-painel", 560) }
   Timer { id: posA; interval: 150; onTriggered: bar.posJanela("tx-apps", 700) }
   function aplicarWallpaper(arquivo, destino) {
-    Quickshell.execDetached(["sh", "-c", 'cp "$1" "$HOME/.config/$2" && mkdir -p "$HOME/.cache/tx" && echo "$1" > "$HOME/.cache/tx/sel-$2" && tx-ctl wallset', "sh", arquivo, destino])
+    Quickshell.execDetached(["sh", "-c", 'mkdir -p "$HOME/.config/tx" && echo "$1" > "$HOME/.config/tx/wall-$2" && tx-ctl wallset', "sh", arquivo, destino])
   }
 
   // ---------- componentes reutilizáveis ----------
@@ -137,11 +137,11 @@ PanelWindow {
   component Tira: ListView {           // tira de wallpapers de uma pasta
     id: tira
     property string pasta: ""          // pasta dentro de ~/.config
-    property string destino: ""        // arquivo que o wallset lê
+    property string destino: ""        // v ou h: ~/.config/tx/wall-<destino> guarda a escolha
     property int larg: 110
     property int alt: 190
     property string sel: ""
-    Process { running: true; command: ["sh", "-c", 'cat "$HOME/.cache/tx/sel-' + tira.destino + '" 2>/dev/null']
+    Process { running: true; command: ["sh", "-c", 'cat "$HOME/.config/tx/wall-' + tira.destino + '" 2>/dev/null']
       stdout: StdioCollector { onStreamFinished: tira.sel = text.trim() } }
     height: alt; orientation: ListView.Horizontal; spacing: 10; clip: true
     model: FolderListModel {
@@ -467,7 +467,7 @@ PanelWindow {
               color: bar.cRose; font.bold: true; anchors.verticalCenter: parent.verticalCenter } }
       Grid { visible: cfg.sub === ""; anchors.top: cabCfg.bottom; anchors.topMargin: 16; columns: 2; spacing: 12
         Icone { glifo: "\uf009  Tiling"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tiling" }
-        Icone { glifo: "\uf03e  Wallpaper"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "wall" }
+        Icone { glifo: "\uf03e  Wallpaper"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: { cfg.sub = "wall"; Quickshell.execDetached(["tx-ctl", "wallcache"]) } }
         Icone { glifo: "\uf011  Sessão"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "sessao" }
         Icone { glifo: "\uf1fc  Tema"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tema" }
         Icone { glifo: "\uf0c9  Barra"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "barra" }
@@ -493,9 +493,9 @@ PanelWindow {
       }
       Column { visible: cfg.sub === "wall"; anchors.top: cabCfg.bottom; anchors.topMargin: 8; width: parent.width; spacing: 8
         Txt { text: "\uf10b  retrato"; color: bar.cSub; font.pixelSize: 16 }
-        Tira { width: parent.width; pasta: "wallpapers-v"; destino: "wallpaper" }
+        Tira { width: parent.width; pasta: "wallpapers-v"; destino: "v" }
         Txt { text: "\uf108  paisagem"; color: bar.cSub; font.pixelSize: 16 }
-        Tira { width: parent.width; pasta: "wallpapers-h"; destino: "wallpaper-land"; larg: 190; alt: 110 }
+        Tira { width: parent.width; pasta: "wallpapers-h"; destino: "h"; larg: 190; alt: 110 }
       }
       Grid { visible: cfg.sub === "sessao"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; columns: 2; spacing: 10
         Icone { glifo: "\uf120  abrir Termux"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
