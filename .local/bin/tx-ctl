@@ -1,73 +1,18 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# tx-ctl: backend do eww. Uso: tx-ctl <comando>
+# tx-ctl: backend do desktop (o Quickshell chama isto). Uso: tx-ctl <comando>
 export MOZ_USE_XINPUT2=1
 C="${XDG_CACHE_HOME:-$HOME/.cache}/tx"; mkdir -p "$C"
 TX_CITY=""                    # cidade do clima (vazio = pelo IP)
 TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
-POPS="closer apps win weather sys tools cal"
-kbd(){
-  if pgrep -f svkbd-mobile-intl >/dev/null; then
-    pkill -f svkbd-mobile-intl
-    o=$(cat "$C/open" 2>/dev/null)
-    [ -n "$o" ] && { eww close "$o"; eww open-many closer "$o"; }
-  else
-    svkbd-mobile-intl -d >/dev/null 2>&1 &
-    sleep 0.4; eww close closer 2>/dev/null
-  fi
-}
-toggle(){
-  if ! mkdir "$C/lock" 2>/dev/null; then
-    [ $(( $(date +%s) - $(stat -c %Y "$C/lock" 2>/dev/null || echo 0) )) -gt 8 ] && rmdir "$C/lock"
-    return 0
-  fi
-  _toggle "$1"; rmdir "$C/lock"
-}
-_toggle(){
-  o=$(cat "$C/open" 2>/dev/null)
-  aw=$(timeout 3 eww active-windows 2>/dev/null)
-  if [ -n "$o" ] && [ -n "$aw" ] && ! echo "$aw" | grep -q "^$o:"; then rm -f "$C/open"; fi
-  pp=$(cat "$C/prev" 2>/dev/null); [ -f "$C/open" ] || { p=$(xdotool getwindowfocus 2>/dev/null); case "$(xdotool getwindowname "$p" 2>/dev/null)" in Eww*|"") ;; *) pp=$p;; esac; }
-  cur=$(cat "$C/open" 2>/dev/null); close
-  [ "$cur" = "$1" ] && return
-  [ -z "$pp" ] || echo "$pp" > "$C/prev"
-  if timeout 20 eww open-many closer "$1"; then
-    echo "$1" > "$C/open"
-    if [ "$1" = apps ]; then
-      v=$(search)
-      for _ in 1 2 3; do
-        timeout 5 eww update apps="$v"
-        [ "$(timeout 3 eww get apps | wc -c)" -gt 100 ] && break
-        sleep 0.3
-      done
-    fi
-    sleep 0.05; eww update rev=true; sleep 0.2; i3-msg -q "[title=\"^Eww - $1\$\"] focus"
-    pgrep -f svkbd-mobile-intl >/dev/null && eww close closer
-  else
-    eww close $POPS 2>/dev/null
-  fi
-}
-bri(){
-  if [ -n "$1" ]; then
-    v=${1%.*}; echo "$v" > "$C/bri"
-    pkill -f 'termux-brightness [0-9]' 2>/dev/null
-    ( timeout --foreground -s KILL 5 termux-brightness $(( v * 255 / 100 )) </dev/null >/dev/null 2>&1 ) &
-  else cat "$C/bri" 2>/dev/null || echo 60; fi
-}
-run(){
-  l=$(sed -n "${1}p" "$C/apps.cur"); e=$(printf %s "$l" | cut -f2 | sed 's/ *%[a-zA-Z]//g')
-  n=$(printf %s "$l" | cut -f1); { printf '%s\n' "$n"; cat "$C/recent" 2>/dev/null; } | awk '!s[$0]++' | head -30 > "$C/recent.t" && mv "$C/recent.t" "$C/recent"
-  close; timeout 3 eww close closer 2>/dev/null; rm -f "$C/open"
-  case $e in
-    android-launch*) ( timeout --foreground -s KILL 20 sh -c "$e" </dev/null >/dev/null 2>&1; echo "$(date +%T) rc=$? $e" >> "$C/run.log" ) & ;;
-    *) nohup sh -c "$e" </dev/null >/dev/null 2>&1 & ;;
-  esac
-}
-case $1 in toggle|close|closewin|kbd|run|torch|touchmode|dnd)
-  if [ -z "$TX_BG" ]; then TX_BG=1 nohup "$0" "$@" >/dev/null 2>&1 & exit 0; fi;;
+
+# comandos que podem demorar rodam em segundo plano: quem chamou não espera
+case $1 in kbd|launch|torch|touchmode|dnd)
+  if [ -z "$TX_BG" ]; then TX_BG=1 nohup "$0" "$@" </dev/null >/dev/null 2>&1 & exit 0; fi;;
 esac
 
 jget(){ grep -o "\"$1\":\"\?[^,\"}]*" | head -1 | sed 's/.*:"\?//'; }
 
+# ---- dados (JSON) ----
 bat(){
   j=$(timeout -s KILL 4 termux-battery-status 2>/dev/null | tr -d '\n ')
   if [ -n "$j" ]; then echo "$j" > "$C/bat"; else j=$(cat "$C/bat" 2>/dev/null); fi
@@ -80,38 +25,43 @@ sys(){
   echo "{\"ram\":\"${r%|*}\",\"ramp\":${r#*|},\"disk\":\"${d%|*}\",\"diskp\":${d#*|}}"
 }
 weather(){
-  w=$(curl -sf --max-time 8 "wttr.in/${TX_CITY}?lang=pt&format=%t|%C|%f|%w|%h|%l" 2>/dev/null)
+  w=$(curl -sf --max-time 8 "https://wttr.in/${TX_CITY}?lang=pt&format=%t|%C|%f|%w|%h|%l" 2>/dev/null)
   case $w in *\|*\|*) echo "$w" > "$C/wth";; *) w=$(cat "$C/wth" 2>/dev/null);; esac
   IFS='|' read -r t c f wd h l <<<"$w"
   echo "{\"t\":\"${t:-?}\",\"c\":\"${c:-sem dados}\",\"f\":\"${f:-?}\",\"w\":\"${wd:-?}\",\"h\":\"${h:-?}\",\"l\":\"${l}\"}"
 }
+toggles(){
+  echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0),\"dnd\":$([ "$(dunstctl is-paused 2>/dev/null)" = true ] && echo 1 || echo 0)}"
+}
+
+# ---- ações ----
 vol(){
   if [ -n "$1" ]; then pactl set-sink-volume @DEFAULT_SINK@ "${1%.*}%"
   else v=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | grep -o '[0-9]\+%' | head -1 | tr -d %); echo "${v:-50}"; fi
 }
-toggles(){
-  echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0),\"dnd\":$([ "$(dunstctl is-paused 2>/dev/null)" = true ] && echo 1 || echo 0)}"
+bri(){
+  if [ -n "$1" ]; then
+    v=${1%.*}; echo "$v" > "$C/bri"
+    pkill -f 'termux-brightness [0-9]' 2>/dev/null
+    ( timeout --foreground -s KILL 5 termux-brightness $(( v * 255 / 100 )) </dev/null >/dev/null 2>&1 ) &
+  else cat "$C/bri" 2>/dev/null || echo 60; fi
 }
-upd(){ eww update tog="$(toggles)"; }
 torch(){
   if [ -f "$C/torch" ]; then rm "$C/torch"; timeout -s KILL 3 termux-torch off
-  else touch "$C/torch"; timeout -s KILL 3 termux-torch on; fi; upd
+  else touch "$C/torch"; timeout -s KILL 3 termux-torch on; fi
 }
 touchmode(){
   if [ -f "$C/pad" ]; then rm "$C/pad"; m=$TOUCH_DIRECT; else touch "$C/pad"; m=$TOUCH_PAD; fi
-  timeout 5 termux-x11-preference "touchMode:$m" >/dev/null 2>&1; upd
+  timeout 5 termux-x11-preference "touchMode:$m" >/dev/null 2>&1
 }
-dnd(){ dunstctl set-paused toggle; upd; }
-win(){ xdotool getwindowfocus getwindowname 2>/dev/null || echo "-"; }
-closewin(){ p=$(cat "$C/prev" 2>/dev/null); [ -n "$p" ] && { i3-msg -q "[id=$p] kill"; rm -f "$C/prev"; }; close; }
-ws(){
-  f(){ i3-msg -t get_workspaces | grep -o '"num":[0-9]*,"name":"[^"]*","visible":[a-z]*,"focused":true' | grep -o '"num":[0-9]*' | cut -d: -f2; }
-  f; i3-msg -t subscribe -m '["workspace"]' | while read -r _; do f; done
+dnd(){ dunstctl set-paused toggle; }
+kbd(){
+  if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl
+  else svkbd-mobile-intl -d >/dev/null 2>&1 & fi
 }
 
-# ---- menu de apps (lista os .desktop) ----
-search(){
-  q=$(printf %s "$*" | tr -cd '[:alnum:] ')
+# ---- apps: cache nome<TAB>comando<TAB>ícone (lido pelo menu do Quickshell) ----
+apps(){
   if [ ! -f "$C/apps.all" ] || find "$PREFIX/share/applications" "$HOME/.local/share/applications" -newer "$C/apps.all" -print -quit 2>/dev/null | grep -q .; then
     awk -v P="$PREFIX/share/icons/Papirus-Dark/48x48/apps" '
       function ok(f){ return system("test -f \047" f "\047")==0 }
@@ -125,62 +75,47 @@ search(){
       s&&/^(NoDisplay|Hidden)=true/{h=1}
       END{fl()}' "$PREFIX"/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop 2>/dev/null | sort -fu > "$C/apps.all.$$" && mv "$C/apps.all.$$" "$C/apps.all"
   fi
-  [ -f "$C/recent" ] || : > "$C/recent"
-  awk -F'\t' -v q="$q" 'FILENAME==ARGV[1]{r[$0]=FNR;next} tolower($1) ~ tolower(q){print (($1 in r)?r[$1]:9999) "\t" $0}' "$C/recent" "$C/apps.all" | sort -s -n -k1,1 | cut -f2- | head -200 > "$C/apps.cur"
-  printf '(box :orientation "v" :space-evenly false '
-  awk -F'\t' '{gsub(/["\\]/,"",$1); if($3!="") ic=sprintf("(image :class \"appico\" :path \"%s\" :image-width 32 :image-height 32)",$3); else ic=sprintf("(label :class \"badge\" :text \"%s\")",toupper(substr($1,1,1))); printf "(button :class \"app\" :timeout \"3s\" :onclick \"tx-ctl run %d\" (box :space-evenly false %s (label :xalign 0 :text \"%s\")))", NR, ic, $1}' "$C/apps.cur"
-  printf ')'
+}
+launch(){  # tx-ctl launch "Nome" "comando": abre o app e sobe ele nos recentes
+  n=$1; e=$(printf %s "$2" | sed 's/ *%[a-zA-Z]//g')
+  { printf '%s\n' "$n"; cat "$C/recent" 2>/dev/null; } | awk '!s[$0]++' | head -30 > "$C/recent.t" && mv "$C/recent.t" "$C/recent"
+  case $e in
+    android-launch*) ( timeout --foreground -s KILL 20 sh -c "$e" </dev/null >/dev/null 2>&1; echo "$(date +%T) rc=$? $e" >> "$C/run.log" ) & ;;
+    *) nohup sh -c "$e" </dev/null >/dev/null 2>&1 & ;;
+  esac
 }
 
-# ---- popups com deslize ----
-close(){
-  if [ -f "$C/open" ]; then eww update rev=false; sleep 0.25; eww close $POPS 2>/dev/null; rm -f "$C/open"; fi
-  for w in $(xdotool search --name '^Eww - (closer|apps|win|weather|sys|tools|cal)$' 2>/dev/null); do
-    xdotool windowunmap "$w" 2>/dev/null
-  done
-  [ -f "$C/prev" ] && { i3-msg -q "[id=$(cat "$C/prev")] focus"; rm -f "$C/prev"; }
-}
-
-start_eww(){
-  R=/data/data/com.termux/files/usr/bin/eww
-  setsid env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE $R daemon --no-daemonize >"$TMPDIR/eww-daemon.log" 2>&1 </dev/null &
-  for i in 1 2 3 4 5 6 7 8; do sleep 1; timeout --foreground -s KILL 3 $R ping </dev/null >/dev/null 2>&1 && break; done
-  timeout 10 eww open bar >/dev/null 2>&1
-}
+# ---- sessão ----
 wallset(){
   local g w="$HOME/.config/wallpaper"
   g=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'); set -- $g
   [ "${1:-0}" -gt "${2:-0}" ] && [ -f "$HOME/.config/wallpaper-land" ] && w="$HOME/.config/wallpaper-land"
   if [ -f "$w" ]; then hsetroot -cover "$w"; else hsetroot -solid '#191724'; fi
 }
+bar_start(){  # barra e painéis; sem VirGL (ele derruba clientes Qt/GTK)
+  pgrep -x quickshell >/dev/null && return
+  mkdir -p "$HOME/.tx-home"; cd "$HOME"
+  env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+    setsid -f quickshell -c tx </dev/null >"$HOME/.tx-home/qs.log" 2>&1
+}
 boot(){
   for p in $(pgrep -f "tx-ctl boot"); do [ "$p" != "$$" ] && kill "$p" 2>/dev/null; done
   xrdb -merge ~/.Xresources 2>/dev/null
-  if command -v hsetroot >/dev/null; then
-    wallset
-  else xsetroot -solid '#191724'; fi
+  if command -v hsetroot >/dev/null; then wallset; else xsetroot -solid '#191724'; fi
   pkill -x xcompmgr; xcompmgr -n &
   pgrep -x dunst >/dev/null || dunst &
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
   pgrep -x pulseaudio >/dev/null || pulseaudio --start --exit-idle-time=-1
-  if ! timeout --foreground -s KILL 3 /data/data/com.termux/files/usr/bin/eww ping </dev/null >/dev/null 2>&1; then start_eww; else timeout 10 eww open bar >/dev/null 2>&1; fi
   old=
   while sleep 3; do
-    if ! timeout --foreground -s KILL 3 /data/data/com.termux/files/usr/bin/eww ping </dev/null >/dev/null 2>&1; then
-      pkill -9 -f 'usr/bin/eww'; rm -f "$C/open"; start_eww; old=; continue
-    fi
-    nw=$(xdotool search --name '^Eww - ' 2>/dev/null | wc -l)
-    if [ "$nw" -gt 12 ] && [ ! -f "$C/open" ]; then pkill -9 -f 'usr/bin/eww'; rm -f "$C/open"; start_eww; old=; continue; fi
-    nb=$(xdotool search --name '^Eww - bar$' 2>/dev/null | wc -l)
-    if [ "$nb" -gt 1 ]; then timeout 5 eww close-all; sleep 1; timeout 10 eww open bar >/dev/null 2>&1
-    elif [ "$nb" -eq 0 ]; then timeout 10 eww open bar >/dev/null 2>&1; fi
+    bar_start
     r=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]* x [0-9]*\).*/\1/p')
-    [ -n "$old" ] && [ "$r" != "$old" ] && { wallset; timeout 5 eww close-all; sleep 1; timeout 10 eww open bar; }
+    [ -n "$old" ] && [ "$r" != "$old" ] && wallset
     old=$r
   done
 }
 
 case $1 in
-  boot|ws|bat|sys|weather|vol|bri|toggles|torch|touchmode|dnd|win|closewin|kbd|search|run|toggle|close) "$@";;
+  boot|wallset|apps|launch|bat|sys|weather|vol|bri|toggles|torch|touchmode|dnd|kbd) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

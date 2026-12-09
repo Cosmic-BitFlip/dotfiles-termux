@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# setup.sh: instala o tx-home (i3 + eww + dunst, Rose Pine) no Termux
+# setup.sh: instala o tx-home (i3 + Quickshell + dunst, Rose Pine) no Termux
 # uso: git clone https://github.com/Cosmic-BitFlip/dotfiles-termux && bash dotfiles-termux/setup.sh
 set -u
 R=$(cd "$(dirname "$0")" && pwd)
@@ -11,7 +11,7 @@ mkdir -p "$T"
 say "pacotes"
 pkg update -y && pkg install -y x11-repo && apt update -y
 pkg install -y \
-  i3 eww dunst xcompmgr st xdotool \
+  i3 dunst quickshell libnotify xcompmgr st xdotool \
   xorg-xrdb xorg-xprop xorg-xrandr xorg-xsetroot xorg-setxkbmap \
   pulseaudio papirus-icon-theme ttf-nerd-fonts-symbols fontconfig fontconfig-utils \
   virglrenderer-android mesa-demos firefox pcmanfm mpv maim xclip imagemagick jq ripgrep git curl unzip \
@@ -48,7 +48,7 @@ cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -name setup.s
   mkdir -p "$(dirname "$d")"; cp -p "$f" "$d"
 done
 mkdir -p "$HOME/.cache/tx" "$HOME/.tx-home"
-chmod +x "$HOME/.tx-start.sh" "$HOME/.local/bin/tx-ctl" "$HOME/.local/bin/eww" 2>/dev/null
+chmod +x "$HOME/.tx-start.sh" "$HOME/.local/bin/tx-ctl" 2>/dev/null
 rmdir "$B" "$HOME/.tx-backup" 2>/dev/null
 rm -rf "$T"
 say "pronto: abra o app (Home) para subir o desktop"

@@ -1,0 +1,383 @@
+// tx-home: barra + painel (Quickshell no i3/X11). Dados e ações vêm do tx-ctl.
+import Quickshell
+import Quickshell.I3
+import Quickshell.Io
+import QtQuick
+import QtQuick.Controls
+import Qt.labs.folderlistmodel
+
+ShellRoot {
+PanelWindow {
+  id: bar
+
+  // ---------- ajustes (edite aqui) ----------
+  property int    altura: 56
+  property string fonte: "JetBrainsMono Nerd Font"
+  property color  cFundo: "#e0191724"   // base com transparência
+  property color  cCartao: "#26233a"
+  property color  cTexto: "#e0def4"
+  property color  cSub: "#908caa"
+  property color  cMudo: "#6e6a86"
+  property color  cRose: "#ebbcba"      // destaque principal
+  property color  cPine: "#31748f"      // destaque secundário
+  property color  cFoam: "#9ccfd8"
+  property color  cLove: "#eb6f92"
+  // ordem das abas: mude a ordem dos blocos dentro do SwipeView
+  // ------------------------------------------
+
+  property bool   aberto: false
+  property bool   appsAberto: false
+  property string vista: "paginas"      // paginas | calendario | config
+  property int    painelAltura: vista === "config" ? 520 : 340
+  property var    agora: new Date()
+  property var    wth: dado(dClima.texto)
+  property var    bt: dado(dBat.texto)
+  property var    sy: dado(dSis.texto)
+  property var    tg: dado(dTog.texto)
+
+  anchors { top: true; left: true; right: true }
+  implicitHeight: altura
+  exclusiveZone: altura                 // o painel cobre as janelas, não empurra
+  color: "transparent"
+
+  function dado(t) { try { return JSON.parse(t) } catch (e) { return ({}) } }
+  function iconeBateria(p, s) {
+    if (s === "CHARGING") return "\uf0e7"
+    return p > 87 ? "\uf240" : p > 62 ? "\uf241" : p > 37 ? "\uf242" : p > 12 ? "\uf243" : "\uf244"
+  }
+  // abre/fecha o painel numa vista (e numa aba, se pag for dado)
+  function mostrar(v, pag) {
+    if (aberto && vista === v && (v !== "paginas" || pag === undefined || paginas.currentIndex === pag)) { aberto = false; return }
+    vista = v
+    if (pag !== undefined) paginas.currentIndex = pag
+    aberto = true
+  }
+  function aplicarWallpaper(arquivo, destino) {
+    Quickshell.execDetached(["sh", "-c", 'cp "$1" "$HOME/.config/$2" && tx-ctl wallset', "sh", arquivo, destino])
+  }
+
+  // ---------- componentes reutilizáveis ----------
+  component Txt: Text { color: bar.cTexto; font.family: bar.fonte; font.pixelSize: 18 }
+
+  component Icone: Item {              // botão só com ícone
+    property string glifo: ""
+    property color cor: bar.cTexto
+    property color fundo: "transparent"
+    property int largura: 48
+    property int alto: 44
+    property int tamanho: 22
+    signal toque()
+    width: largura; height: alto
+    Rectangle { anchors.fill: parent; anchors.margins: 3; radius: 16; color: parent.fundo }
+    Txt { anchors.centerIn: parent; text: parent.glifo; color: parent.cor; font.pixelSize: parent.tamanho }
+    MouseArea { anchors.fill: parent; onClicked: parent.toque() }
+  }
+
+  component Chip: Item {               // ícone + valor, na pílula da direita
+    property string glifo: ""
+    property string valor: ""
+    property color cor: bar.cTexto
+    signal toque()
+    width: linha.width + 16; height: 44
+    Row { id: linha; anchors.centerIn: parent; spacing: 6
+      Txt { text: parent.parent.glifo; color: parent.parent.cor; font.pixelSize: 19 }
+      Txt { text: parent.parent.valor; color: parent.parent.cor; font.pixelSize: 17 } }
+    MouseArea { anchors.fill: parent; onClicked: parent.toque() }
+  }
+
+  component Barra: Slider {            // slider no estilo rose
+    id: s
+    implicitHeight: 40
+    background: Rectangle {
+      x: s.leftPadding; y: s.topPadding + s.availableHeight / 2 - height / 2
+      width: s.availableWidth; height: 12; radius: 6; color: bar.cCartao
+      Rectangle { width: s.visualPosition * parent.width; height: parent.height; radius: 6; color: bar.cRose }
+    }
+    handle: Rectangle {
+      x: s.leftPadding + s.visualPosition * (s.availableWidth - width)
+      y: s.topPadding + s.availableHeight / 2 - height / 2
+      width: 30; height: 30; radius: 15; color: bar.cTexto
+    }
+  }
+
+  component Dados: Item {              // roda um comando e guarda a saída em "texto"
+    id: d
+    property var comando: []
+    property int cada: 10000
+    property bool ativo: true
+    property string texto: ""
+    function atualizar() { proc.running = true }
+    onAtivoChanged: if (ativo) atualizar()
+    Process {
+      id: proc
+      command: d.comando
+      running: true
+      stdout: StdioCollector { onStreamFinished: d.texto = text }
+    }
+    Timer { interval: d.cada; running: d.ativo; repeat: true; onTriggered: d.atualizar() }
+  }
+
+  component Tira: ListView {           // tira de wallpapers de uma pasta
+    id: tira
+    property string pasta: ""          // pasta dentro de ~/.config
+    property string destino: ""        // arquivo que o wallset lê
+    property int larg: 110
+    property int alt: 190
+    height: alt; orientation: ListView.Horizontal; spacing: 10; clip: true
+    model: FolderListModel {
+      folder: "file://" + Quickshell.env("HOME") + "/.config/" + tira.pasta
+      nameFilters: ["*.jpg", "*.jpeg", "*.png"]; showDirs: false
+    }
+    delegate: Rectangle {
+      required property url fileUrl
+      required property string filePath
+      width: tira.larg; height: tira.alt; radius: 14; color: bar.cCartao
+      border.width: 2; border.color: bar.cCartao
+      Image { anchors.fill: parent; anchors.margins: 2; source: parent.fileUrl; asynchronous: true
+        fillMode: Image.PreserveAspectCrop; sourceSize.width: tira.larg * 2; sourceSize.height: tira.alt * 2 }
+      MouseArea { anchors.fill: parent; onClicked: bar.aplicarWallpaper(parent.filePath, tira.destino) }
+    }
+  }
+
+  // ---------- dados (só consulta o que está visível) ----------
+  Timer { interval: 10000; running: true; repeat: true; onTriggered: bar.agora = new Date() }
+  Dados { id: dBat;   comando: ["tx-ctl", "bat"];     cada: 60000 }
+  Dados { id: dClima; comando: ["tx-ctl", "weather"]; cada: 1200000 }
+  Dados { id: dSis;   comando: ["tx-ctl", "sys"];     cada: 5000; ativo: bar.aberto }
+  Dados { id: dVol;   comando: ["tx-ctl", "vol"];     cada: 4000; ativo: bar.aberto }
+  Dados { id: dBri;   comando: ["tx-ctl", "bri"];     cada: 4000; ativo: bar.aberto }
+  Dados { id: dTog;   comando: ["tx-ctl", "toggles"]; cada: 4000; ativo: bar.aberto }
+  Timer { id: refresca; interval: 1000; onTriggered: dTog.atualizar() }
+
+  // ---------- barra ----------
+  MouseArea { width: parent.width; height: bar.altura; onClicked: bar.mostrar("paginas") }
+
+  Rectangle {                          // pílula da esquerda
+    x: 8; y: 6; height: 44; radius: 22; color: bar.cFundo; width: esq.width + 16
+    Row { id: esq; anchors.centerIn: parent; spacing: 2
+      Icone { glifo: "\uf1b0"; cor: bar.cRose; tamanho: 26; largura: 52
+        onToque: { bar.aberto = false; bar.appsAberto = !bar.appsAberto } }
+      Repeater {
+        model: 4
+        Item { required property int index
+          property bool ativo: I3.focusedWorkspace && I3.focusedWorkspace.number === index + 1
+          width: 38; height: 44
+          Rectangle { anchors.centerIn: parent; height: 14; radius: 7
+            width: parent.ativo ? 30 : 14; color: parent.ativo ? bar.cPine : bar.cMudo }
+          MouseArea { anchors.fill: parent; onClicked: I3.dispatch("workspace number " + (parent.index + 1)) } }
+      }
+      Item { width: 10; height: 44 }   // folga: o teclado fica longe dos pontos
+      Icone { glifo: "\uf11c"; largura: 60; fundo: bar.cCartao
+        onToque: Quickshell.execDetached(["tx-ctl", "kbd"]) }
+      Icone { glifo: "\uf24d"; largura: 52; onToque: bar.mostrar("janela") }
+    }
+  }
+
+  Rectangle {                          // pílula da direita
+    anchors.right: parent.right; anchors.rightMargin: 8
+    y: 6; height: 44; radius: 22; color: bar.cFundo; width: dir.width + 12
+    Row { id: dir; anchors.centerIn: parent
+      Chip { glifo: "\uf0c2"; valor: bar.wth.t || "?"; cor: bar.cFoam; onToque: bar.mostrar("paginas", 0) }
+      Chip { glifo: bar.iconeBateria(bar.bt.p, bar.bt.s); valor: (bar.bt.p || 0) + "%"
+        cor: bar.bt.s === "CHARGING" ? bar.cFoam : (bar.bt.p <= 20 ? bar.cLove : bar.cTexto)
+        onToque: bar.mostrar("paginas", 2) }
+      Chip { glifo: ""; valor: Qt.formatTime(bar.agora, "HH:mm"); onToque: bar.mostrar("calendario") }
+    }
+  }
+
+}
+
+  FloatingWindow {                     // painel: janela própria, o dock da barra não cresce
+    id: janelaPainel
+    title: "tx-painel"
+    visible: bar.aberto || cx.opacity > 0
+    implicitWidth: 704; implicitHeight: 560
+    color: "transparent"
+    mask: Region { item: cx }
+  // ---------- painel ----------
+  Rectangle {
+    id: cx
+    width: parent.width; height: bar.painelAltura - 6; y: bar.aberto ? 0 : -24; opacity: bar.aberto ? 1 : 0
+    Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: 160 } }
+    radius: 24; color: bar.cFundo; border.width: 2; border.color: bar.cCartao; clip: true
+
+    // --- abas deslizáveis ---
+    SwipeView {
+      id: paginas
+      visible: bar.vista === "paginas"
+      anchors.fill: parent; anchors.bottomMargin: 28
+
+      // 0: clima, hora e data
+      Item {
+        Column { anchors.centerIn: parent; spacing: 6
+          Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatTime(bar.agora, "HH:mm")
+            font.pixelSize: 64; font.bold: true; color: bar.cRose }
+          Txt { anchors.horizontalCenter: parent.horizontalCenter; color: bar.cSub
+            text: Qt.locale("pt_BR").toString(bar.agora, "dddd, d 'de' MMMM") }
+          Item { width: 1; height: 14 }
+          Txt { anchors.horizontalCenter: parent.horizontalCenter; font.pixelSize: 30; color: bar.cFoam
+            text: "\uf0c2  " + (bar.wth.t || "?") + "  " + (bar.wth.c || "") }
+          Txt { anchors.horizontalCenter: parent.horizontalCenter; font.pixelSize: 15; color: bar.cSub
+            text: "\uf2c9 " + (bar.wth.f || "?") + "   \uf72e " + (bar.wth.w || "?") + "   \uf043 " + (bar.wth.h || "?") }
+        }
+      }
+
+      // 1: mídia
+      Item {
+        Loader { id: midia; anchors.fill: parent; source: "Midia.qml"
+          onLoaded: { item.fonte = bar.fonte; item.cTexto = bar.cTexto; item.cDestaque = bar.cRose; item.cMudo = bar.cMudo } }
+        Txt { anchors.centerIn: parent; visible: midia.status !== Loader.Ready; color: bar.cMudo
+          text: "\uf001  mídia indisponível" }
+      }
+
+      // 2: recursos
+      Item {
+        Row { anchors.centerIn: parent; spacing: 36
+          Repeater {
+            model: [ { g: bar.iconeBateria(bar.bt.p, bar.bt.s), n: (bar.bt.p || 0) + "%", t: "bateria", c: bar.cFoam },
+                     { g: "\uf2db", n: (bar.sy.ramp || 0) + "%", t: bar.sy.ram || "", c: bar.cRose },
+                     { g: "\uf0a0", n: (bar.sy.diskp || 0) + "%", t: bar.sy.disk || "", c: bar.cPine } ]
+            Column { required property var modelData; spacing: 4
+              Txt { anchors.horizontalCenter: parent.horizontalCenter; text: parent.modelData.g
+                font.pixelSize: 28; color: parent.modelData.c }
+              Txt { anchors.horizontalCenter: parent.horizontalCenter; text: parent.modelData.n
+                font.pixelSize: 44; font.bold: true; color: parent.modelData.c }
+              Txt { anchors.horizontalCenter: parent.horizontalCenter; text: parent.modelData.t
+                font.pixelSize: 13; color: bar.cSub }
+            }
+          }
+        }
+      }
+
+      // 3: ferramentas
+      Item {
+        Column { anchors.centerIn: parent; spacing: 14
+          Row { spacing: 14
+            Txt { text: "\uf028"; color: bar.cRose; font.pixelSize: 26; width: 36; anchors.verticalCenter: parent.verticalCenter }
+            Barra { width: 560; from: 0; to: 100; value: Number(dVol.texto) || 50
+              onPressedChanged: if (!pressed) Quickshell.execDetached(["tx-ctl", "vol", String(Math.round(value))]) } }
+          Row { spacing: 14
+            Txt { text: "\uf185"; color: bar.cRose; font.pixelSize: 26; width: 36; anchors.verticalCenter: parent.verticalCenter }
+            Barra { width: 560; from: 20; to: 100; value: Number(dBri.texto) || 60
+              onPressedChanged: if (!pressed) Quickshell.execDetached(["tx-ctl", "bri", String(Math.round(value))]) } }
+          Row { spacing: 6
+            Icone { glifo: "\uf0eb"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.torch === 1 ? bar.cPine : bar.cCartao
+              onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); refresca.restart() } }
+            Icone { glifo: "\uf25a"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.pad === 1 ? bar.cPine : bar.cCartao
+              onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl touchmode </dev/null >/dev/null 2>&1"]); refresca.restart() } }
+            Icone { glifo: "\uf0f3"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.dnd === 1 ? bar.cPine : bar.cCartao
+              onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl dnd </dev/null >/dev/null 2>&1"]); refresca.restart() } }
+            Icone { glifo: "\uf120"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao
+              onToque: { Quickshell.execDetached(["setsid", "-f", "st", "-f", "JetBrainsMono Nerd Font:pixelsize=10:antialias=true:autohint=true"]); bar.aberto = false } }
+            Icone { glifo: "\uf013"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao
+              onToque: bar.vista = "config" }
+          }
+        }
+      }
+    }
+
+    PageIndicator {
+      visible: bar.vista === "paginas"
+      count: paginas.count; currentIndex: paginas.currentIndex
+      anchors.bottom: parent.bottom; anchors.bottomMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
+      delegate: Rectangle { required property int index
+        implicitWidth: 10; implicitHeight: 10; radius: 5
+        color: index === paginas.currentIndex ? bar.cRose : bar.cMudo }
+    }
+
+    // --- janela em foco ---
+    Item {
+      visible: bar.vista === "janela"
+      anchors.fill: parent; anchors.margins: 14
+      Column { anchors.centerIn: parent; spacing: 10
+        Row { spacing: 8
+          Repeater {
+            model: [ { g: "\uf009", c: "layout default" }, { g: "\uf24d", c: "layout tabbed" }, { g: "\uf0c9", c: "layout stacking" },
+                     { g: "\uf2d2", c: "floating toggle" }, { g: "\uf065", c: "fullscreen toggle" } ]
+            Icone { required property var modelData; glifo: modelData.g; largura: 128; alto: 64; tamanho: 26; fundo: bar.cCartao
+              onToque: Quickshell.execDetached(["i3-msg", "-q", modelData.c]) }
+          }
+        }
+        Row { spacing: 8
+          Txt { text: "\uf061  enviar para"; color: bar.cSub; width: 190; anchors.verticalCenter: parent.verticalCenter }
+          Repeater {
+            model: 4
+            Icone { required property int index; glifo: String(index + 1); largura: 110; alto: 64; tamanho: 26; fundo: bar.cCartao
+              onToque: Quickshell.execDetached(["i3-msg", "-q", "move container to workspace number " + (index + 1)]) }
+          }
+        }
+        Icone { glifo: "\uf00d  fechar janela"; largura: 676; alto: 64; tamanho: 22; cor: bar.cLove; fundo: "#33eb6f92"
+          onToque: { Quickshell.execDetached(["i3-msg", "-q", "kill"]); bar.aberto = false } }
+      }
+    }
+
+    // --- calendário (abre ao tocar na hora) ---
+    Item {
+      id: cal
+      visible: bar.vista === "calendario"
+      anchors.fill: parent; anchors.margins: 14
+      property int mes: 0              // 0 = mês atual
+      property var ref: new Date(bar.agora.getFullYear(), bar.agora.getMonth() + mes, 1)
+      property int primeiro: ref.getDay()
+      property int dias: new Date(ref.getFullYear(), ref.getMonth() + 1, 0).getDate()
+
+      Row { id: cab; anchors.horizontalCenter: parent.horizontalCenter; spacing: 20; height: 44
+        Icone { glifo: "\uf053"; cor: bar.cRose; onToque: cal.mes -= 1 }
+        Txt { width: 300; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter
+          color: bar.cRose; font.bold: true; text: Qt.locale("pt_BR").toString(cal.ref, "MMMM yyyy") }
+        Icone { glifo: "\uf054"; cor: bar.cRose; onToque: cal.mes += 1 }
+      }
+      Grid { anchors.top: cab.bottom; anchors.topMargin: 6; columns: 7
+        Repeater { model: ["D", "S", "T", "Q", "Q", "S", "S"]
+          Txt { required property string modelData; width: cal.width / 7; height: 28
+            horizontalAlignment: Text.AlignHCenter; text: modelData; color: bar.cSub; font.pixelSize: 15 } }
+        Repeater { model: 42
+          Item { required property int index
+            property int dia: index - cal.primeiro + 1
+            width: cal.width / 7; height: 36
+            Rectangle { anchors.centerIn: parent; width: 36; height: 32; radius: 10; color: bar.cPine
+              visible: cal.mes === 0 && parent.dia === bar.agora.getDate() }
+            Txt { anchors.centerIn: parent; font.pixelSize: 16
+              visible: parent.dia >= 1 && parent.dia <= cal.dias; text: parent.dia } }
+        }
+      }
+    }
+
+    // --- configurações ---
+    Item {
+      visible: bar.vista === "config"
+      anchors.fill: parent; anchors.margins: 14
+      Row { id: cabCfg; spacing: 14; height: 44
+        Icone { glifo: "\uf053"; cor: bar.cRose; onToque: bar.vista = "paginas" }
+        Txt { text: "\uf013  Configurações"; color: bar.cRose; font.bold: true; anchors.verticalCenter: parent.verticalCenter } }
+      Column { anchors.top: cabCfg.bottom; anchors.topMargin: 8; width: parent.width; spacing: 8
+        Txt { text: "\uf10b  Wallpaper retrato"; color: bar.cSub; font.pixelSize: 16 }
+        Tira { width: parent.width; pasta: "wallpapers-v"; destino: "wallpaper" }
+        Txt { text: "\uf108  Wallpaper paisagem"; color: bar.cSub; font.pixelSize: 16 }
+        Tira { width: parent.width; pasta: "wallpapers-h"; destino: "wallpaper-land"; larg: 190; alt: 110 }
+      }
+    }
+  }
+  }
+
+  FloatingWindow {                     // menu de apps: janela própria, o i3 dá foco (busca com teclado)
+    id: janelaApps
+    title: "tx-apps"
+    visible: bar.appsAberto
+    implicitWidth: 704; implicitHeight: 700
+    color: "transparent"
+    Rectangle {
+      anchors.fill: parent; radius: 24; color: bar.cFundo; border.width: 2; border.color: bar.cCartao
+      Loader {
+        id: apps
+        anchors.fill: parent; anchors.margins: 12
+        source: "Apps.qml"
+        onLoaded: { item.fonte = bar.fonte; item.cTexto = bar.cTexto; item.cCartao = bar.cCartao
+          item.cRose = bar.cRose; item.cPine = bar.cPine; item.cSub = bar.cSub }
+        Binding { target: apps.item; property: "ativo"; value: janelaApps.visible; when: apps.item !== null }
+        Connections { target: apps.item; function onLancou() { bar.appsAberto = false } }
+      }
+    }
+  }
+}

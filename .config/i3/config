@@ -25,9 +25,8 @@ for_window [window_type="utility"] floating enable
 for_window [window_type="toolbar"] floating enable
 for_window [class="svkbd"] floating enable, border none, sticky enable
 no_focus [class="svkbd"]
-for_window [title="^Eww - apps$"] floating enable, border none, move position 8 px 64 px
 
 exec --no-startup-id tx-ctl boot
-for_window [title="^Eww - (closer|win|weather|sys|tools|cal)$"] floating enable, border none
-for_window [title="^Eww - (win|weather|sys|tools|cal)$"] move absolute position 272 px 64 px
-no_focus [title="^Eww - (win|weather|sys|tools|cal|closer)$"]
+for_window [title="^tx-apps$"] floating enable, border none, move position 8 px 64 px
+for_window [title="^tx-painel$"] floating enable, border none, move position 8 px 64 px
+no_focus [title="^tx-painel$"]
