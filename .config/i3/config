@@ -6,15 +6,8 @@ default_floating_border pixel 3
 gaps inner 4
 gaps outer 0
 
-# cores (rose pine)
-set $base #191724
-set $overlay #26233a
-set $muted #6e6a86
-set $subtle #908caa
-set $text #e0def4
-set $rose #ebbcba
-set $pine #31748f
-set $love #eb6f92
+# cores (gerado por tx-tema)
+include ~/.cache/tx/i3-cores
 client.focused          $rose $overlay $text $pine $rose
 client.focused_inactive $pine $base $subtle $overlay $pine
 client.unfocused        $overlay $base $muted $overlay $overlay

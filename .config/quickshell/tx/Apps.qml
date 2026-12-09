@@ -7,11 +7,11 @@ import QtQuick.Controls
 Item {
   id: raiz
   property string fonte: ""
-  property color cTexto: "#e0def4"
-  property color cCartao: "#26233a"
-  property color cRose: "#ebbcba"
-  property color cPine: "#31748f"
-  property color cSub: "#908caa"
+  property color cTexto: Tema.text
+  property color cCartao: Tema.overlay
+  property color cRose: Tema.rose
+  property color cPine: Tema.pine
+  property color cSub: Tema.subtle
   property bool ativo: false          // o shell.qml liga quando o menu abre
   property var todos: []              // [{nome, cmd, icone}]
   property var recentes: []

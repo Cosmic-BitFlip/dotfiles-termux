@@ -30,6 +30,7 @@ fi
 mkdir -p "$HOME/.cache"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$HOME/.cache/tx-bus"
 pgrep -f 'dbus-daemon.*tx-bus' >/dev/null || { rm -f "$HOME/.cache/tx-bus"; dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork; }
+"$HOME/.local/bin/tx-tema" gen 2>/dev/null
 if ! pgrep -x i3 >/dev/null 2>&1; then
   if command -v dbus-launch >/dev/null 2>&1; then
     nohup i3 -c "$HOME/.config/i3/config" >"$L/i3.log" 2>&1 &

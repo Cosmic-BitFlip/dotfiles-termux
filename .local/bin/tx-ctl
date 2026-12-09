@@ -110,10 +110,10 @@ bar_start(){  # barra e painéis; sem VirGL (ele derruba clientes Qt/GTK)
 }
 boot(){
   for p in $(pgrep -f "tx-ctl boot"); do [ "$p" != "$$" ] && kill "$p" 2>/dev/null; done
-  xrdb -merge ~/.Xresources 2>/dev/null
+  tx-tema gen 2>/dev/null; xrdb -merge ~/.Xresources 2>/dev/null; xrdb -merge "$HOME/.cache/tx/Xtema" 2>/dev/null
   if command -v hsetroot >/dev/null; then wallset; else xsetroot -solid '#191724'; fi
   pkill -x xcompmgr; xcompmgr -n &
-  pgrep -x dunst >/dev/null || dunst &
+  dunstctl is-paused >/dev/null 2>&1 || dunst &
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
   pgrep -x pulseaudio >/dev/null || pulseaudio --start --exit-idle-time=-1
   old=

@@ -4,9 +4,9 @@ import QtQuick
 
 Item {
   property string fonte: ""
-  property color cTexto: "#e0def4"
-  property color cDestaque: "#ebbcba"
-  property color cMudo: "#6e6a86"
+  property color cTexto: Tema.text
+  property color cDestaque: Tema.rose
+  property color cMudo: Tema.muted
   property var player: Mpris.players.values.length > 0 ? Mpris.players.values[0] : null
 
   Column {

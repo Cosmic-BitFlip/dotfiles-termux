@@ -1,0 +1,70 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# tx-tema gen [familia/variante] | set <familia/variante> | list   (temas em ~/.config/themes/<familia>/<variante>.theme)
+T="$HOME/.cache/tx"; D="$HOME/.config/themes"
+gerar() {
+  local f="$D/$1.theme"; [ -f "$f" ] || { echo "tema $1 nao existe" >&2; return 1; }
+  . "$f"; mkdir -p "$T" "$HOME/.config/dunst/dunstrc.d"
+  echo "$1" > "$T/tema"
+  printf '{"nome":"%s","base":"%s","mantle":"%s","overlay":"%s","muted":"%s","subtle":"%s","text":"%s","rose":"%s","pine":"%s","foam":"%s","love":"%s","iris":"%s","gold":"%s"}\n' \
+    "$1" "$base" "$mantle" "$overlay" "$muted" "$subtle" "$text" "$rose" "$pine" "$foam" "$love" "$iris" "$gold" > "$T/tema.json.tmp" && mv "$T/tema.json.tmp" "$T/tema.json"
+  printf 'set $base %s\nset $overlay %s\nset $muted %s\nset $subtle %s\nset $text %s\nset $rose %s\nset $pine %s\nset $love %s\n' \
+    "$base" "$overlay" "$muted" "$subtle" "$text" "$rose" "$pine" "$love" > "$T/i3-cores"
+  cat > "$HOME/.config/dunst/dunstrc.d/10-tema.conf" <<EOF
+[global]
+    frame_color = "$rose"
+[urgency_low]
+    background = "$mantle"
+    foreground = "$subtle"
+    frame_color = "$muted"
+[urgency_normal]
+    background = "$mantle"
+    foreground = "$text"
+    frame_color = "$rose"
+[urgency_critical]
+    background = "$overlay"
+    foreground = "$text"
+    frame_color = "$love"
+EOF
+  for p in "windowbackground:$base" "background:$base" "foreground:$text" "shiftforeground:$rose" "shiftbackground:$base" \
+    "ABCforeground:$text" "ABCbackground:$base" "ABCshiftforeground:$rose" "ABCshiftbackground:$base" \
+    "pressbackground:$iris" "pressforeground:$base" "pressshiftbackground:$love" "pressshiftforeground:$base" \
+    "highlightbackground:$overlay" "highlightforeground:$gold" "highlightshiftbackground:$overlay" "highlightshiftforeground:$gold" \
+    "overlaybackground:$mantle" "overlayforeground:$foam" "overlayshiftbackground:$mantle" "overlayshiftforeground:$foam"; do
+    printf 'svkbd.%s: %s\n' "${p%%:*}" "${p#*:}"
+  done > "$T/Xtema"
+}
+aplicar() {
+  gerar "$1" || return 1
+  (
+    export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$HOME/.cache/tx-bus}"
+    xrdb -merge "$T/Xtema"
+    i3-msg -q reload
+    dunstctl reload 2>/dev/null || nohup dunst >/dev/null 2>&1 &
+    if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl; sleep 0.3; nohup svkbd-mobile-intl -d >/dev/null 2>&1 & fi
+  ) >/dev/null 2>&1 &
+}
+lista() {
+python3 - "$D" "$T" <<'PY'
+import sys, os, re, json
+D, T = sys.argv[1], sys.argv[2]
+try: atual = open(T + "/tema").read().strip()
+except Exception: atual = ""
+fam = []
+for f in sorted(os.listdir(D)):
+    d = os.path.join(D, f)
+    if not os.path.isdir(d): continue
+    vs = []
+    for g in sorted(os.listdir(d)):
+        if not g.endswith(".theme"): continue
+        kv = dict(re.findall(r'(\w+)="(#[0-9a-fA-F]{6})"', open(os.path.join(d, g)).read()))
+        vs.append({"n": f + "/" + g[:-6], "l": g[:-6], "c": [kv.get(k, "#000000") for k in ("base", "overlay", "rose", "pine", "love")]})
+    if vs: fam.append({"f": f, "v": vs})
+print(json.dumps({"atual": atual, "familias": fam}))
+PY
+}
+case "$1" in
+  gen) gerar "${2:-$(cat "$T/tema" 2>/dev/null || echo rose-pine/main)}" ;;
+  set) aplicar "$2" ;;
+  list) lista ;;
+  *) echo "uso: tx-tema gen [familia/variante] | set <familia/variante> | list" ;;
+esac

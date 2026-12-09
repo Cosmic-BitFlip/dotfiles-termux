@@ -13,15 +13,15 @@ PanelWindow {
   // ---------- ajustes (edite aqui) ----------
   property int    altura: 56
   property string fonte: "JetBrainsMono Nerd Font"
-  property color  cFundo: "#e0191724"   // base com transparência
-  property color  cCartao: "#26233a"
-  property color  cTexto: "#e0def4"
-  property color  cSub: "#908caa"
-  property color  cMudo: "#6e6a86"
-  property color  cRose: "#ebbcba"      // destaque principal
-  property color  cPine: "#31748f"      // destaque secundário
-  property color  cFoam: "#9ccfd8"
-  property color  cLove: "#eb6f92"
+  property color  cFundo: Tema.fundo   // base com transparência
+  property color  cCartao: Tema.overlay
+  property color  cTexto: Tema.text
+  property color  cSub: Tema.subtle
+  property color  cMudo: Tema.muted
+  property color  cRose: Tema.rose      // destaque principal
+  property color  cPine: Tema.pine      // destaque secundário
+  property color  cFoam: Tema.foam
+  property color  cLove: Tema.love
   // ordem das abas: mude a ordem dos blocos dentro do SwipeView
   // ------------------------------------------
 
@@ -325,7 +325,7 @@ PanelWindow {
               onToque: Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] move container to workspace number " + (index + 1)]) }
           }
         }
-        Icone { glifo: "\uf00d  fechar janela"; largura: 676; alto: 64; tamanho: 22; cor: bar.cLove; fundo: "#33eb6f92"
+        Icone { glifo: "\uf00d  fechar janela"; largura: 676; alto: 64; tamanho: 22; cor: bar.cLove; fundo: Qt.alpha(bar.cLove, 0.2)
           onToque: { Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] kill"]); bar.aberto = false } }
       }
     }
@@ -397,14 +397,46 @@ PanelWindow {
       property string sub: ""      // "" = menu | tiling | wall | sessao
       property string armado: ""   // botão perigoso esperando o segundo toque
       Timer { id: rearma; interval: 3000; onTriggered: cfg.armado = "" }
+      property string fam: ""
+      property var tm: { try { return JSON.parse(dTemas.texto) } catch (e) { return ({ atual: "", familias: [] }) } }
+      property var variantes: { var r = tm.familias.filter(function (x) { return x.f === fam }); return r.length ? r[0].v : [] }
+      Dados { id: dTemas; comando: ["tx-tema", "list"]; cada: 60000; ativo: bar.aberto && bar.vista === "config" && cfg.sub === "tema" }
+      Process { id: pTema; property string nome: ""; command: ["tx-tema", "set", nome]
+        onExited: { Tema.recarregar(); dTemas.atualizar() } }
+      ListView { visible: cfg.sub === "tema" && cfg.fam === ""
+        anchors.top: cabCfg.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
+        width: parent.width; clip: true; spacing: 8
+        model: cfg.tm.familias
+        delegate: Rectangle { required property var modelData
+          width: ListView.view.width; height: 56; radius: 16; color: bar.cCartao
+          border.width: 3; border.color: cfg.tm.atual.indexOf(modelData.f + "/") === 0 ? bar.cRose : bar.cCartao
+          Txt { x: 16; anchors.verticalCenter: parent.verticalCenter; text: modelData.f + "  \uf054  " + modelData.v.length }
+          Row { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            Repeater { model: modelData.v[0].c
+              Rectangle { required property string modelData; width: 26; height: 26; radius: 13; color: modelData; border.width: 1; border.color: bar.cMudo } } }
+          MouseArea { anchors.fill: parent; onClicked: cfg.fam = parent.modelData.f } } }
+      ListView { visible: cfg.sub === "tema" && cfg.fam !== ""
+        anchors.top: cabCfg.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
+        width: parent.width; clip: true; spacing: 8
+        model: cfg.variantes
+        delegate: Rectangle { required property var modelData
+          width: ListView.view.width; height: 56; radius: 16; color: bar.cCartao
+          border.width: 3; border.color: modelData.n === cfg.tm.atual ? bar.cRose : bar.cCartao
+          Txt { x: 16; anchors.verticalCenter: parent.verticalCenter; text: modelData.l }
+          Row { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            Repeater { model: modelData.c
+              Rectangle { required property string modelData; width: 26; height: 26; radius: 13; color: modelData; border.width: 1; border.color: bar.cMudo } } }
+          MouseArea { anchors.fill: parent; onClicked: { pTema.nome = parent.modelData.n; pTema.running = true } } } }
+
       Row { id: cabCfg; spacing: 14; height: 44
-        Icone { glifo: "\uf053"; cor: bar.cRose; onToque: { if (cfg.sub !== "") cfg.sub = ""; else bar.vista = "paginas" } }
-        Txt { text: "\uf013  " + (cfg.sub === "tiling" ? "Tiling" : cfg.sub === "wall" ? "Wallpaper" : cfg.sub === "sessao" ? "Sessão" : "Configurações")
+        Icone { glifo: "\uf053"; cor: bar.cRose; onToque: { if (cfg.sub === "tema" && cfg.fam !== "") cfg.fam = ""; else if (cfg.sub !== "") cfg.sub = ""; else bar.vista = "paginas" } }
+        Txt { text: "\uf013  " + (cfg.sub === "tiling" ? "Tiling" : cfg.sub === "wall" ? "Wallpaper" : cfg.sub === "sessao" ? "Sessão" : cfg.sub === "tema" ? (cfg.fam !== "" ? cfg.fam : "Tema") : "Configurações")
               color: bar.cRose; font.bold: true; anchors.verticalCenter: parent.verticalCenter } }
       Grid { visible: cfg.sub === ""; anchors.top: cabCfg.bottom; anchors.topMargin: 16; columns: 2; spacing: 12
         Icone { glifo: "\uf009  Tiling"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tiling" }
         Icone { glifo: "\uf03e  Wallpaper"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "wall" }
         Icone { glifo: "\uf011  Sessão"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "sessao" }
+        Icone { glifo: "\uf1fc  Tema"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tema" }
       }
       Column { visible: cfg.sub === "tiling"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; width: parent.width; spacing: 10
         Txt { text: "layout das janelas deste workspace"; color: bar.cSub; font.pixelSize: 16 }
@@ -438,12 +470,12 @@ PanelWindow {
         Icone { glifo: "\uf021  reiniciar barras"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { bar.aberto = false; Quickshell.execDetached(["pkill", "-x", "quickshell"]) } }
         Icone { glifo: cfg.armado === "tudo" ? "\uf071  toque de novo" : "\uf01e  reiniciar tudo"; largura: 333; alto: 72; tamanho: 22
-          cor: bar.cLove; fundo: cfg.armado === "tudo" ? "#66eb6f92" : "#33eb6f92"
+          cor: bar.cLove; fundo: cfg.armado === "tudo" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "tudo") { cfg.armado = ""; bar.aberto = false
               Quickshell.execDetached(["setsid", "-f", "sh", "-c", 'pkill -x quickshell; pkill -x dunst; pkill -x xcompmgr; i3-msg -q restart; sleep 1; exec tx-ctl boot </dev/null >/dev/null 2>&1'])
             } else { cfg.armado = "tudo"; rearma.restart() } } }
         Icone { glifo: cfg.armado === "fechar" ? "\uf071  toque de novo" : "\uf00d  fechar todas as janelas"; largura: 333; alto: 72; tamanho: 20
-          cor: bar.cLove; fundo: cfg.armado === "fechar" ? "#66eb6f92" : "#33eb6f92"
+          cor: bar.cLove; fundo: cfg.armado === "fechar" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "fechar") { cfg.armado = ""; bar.aberto = false
               Quickshell.execDetached(["i3-msg", "-q", '[class="^(?!quickshell$|svkbd$).*$"] kill'])
             } else { cfg.armado = "fechar"; rearma.restart() } } }
