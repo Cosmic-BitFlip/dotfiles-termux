@@ -28,12 +28,14 @@ PanelWindow {
   property bool   aberto: false
   property bool   appsAberto: false
   property string vista: "paginas"      // paginas | calendario | config
-  property int    painelAltura: vista === "config" ? 520 : 340
+  property int    painelAltura: vista === "config" ? 520 : vista === "notif" ? 480 : 340
   property var    agora: new Date()
   property var    wth: dado(dClima.texto)
   property var    bt: dado(dBat.texto)
   property var    sy: dado(dSis.texto)
   property var    tg: dado(dTog.texto)
+  property bool   pausado: dPausa.texto.trim() === "true"
+  property var    notifs: lerNotifs(dNot.texto)
 
   anchors { top: true; left: true; right: true }
   implicitHeight: altura
@@ -41,6 +43,7 @@ PanelWindow {
   color: "transparent"
 
   function dado(t) { try { return JSON.parse(t) } catch (e) { return ({}) } }
+  function lerNotifs(t) { try { return JSON.parse(t) } catch (e) { return [] } }
   function iconeBateria(p, s) {
     if (s === "CHARGING") return "\uf0e7"
     return p > 87 ? "\uf240" : p > 62 ? "\uf241" : p > 37 ? "\uf242" : p > 12 ? "\uf243" : "\uf244"
@@ -78,8 +81,8 @@ PanelWindow {
     property string valor: ""
     property color cor: bar.cTexto
     signal toque()
-    width: linha.width + 16; height: 44
-    Row { id: linha; anchors.centerIn: parent; spacing: 6
+    width: linha.width + 10; height: 44
+    Row { id: linha; anchors.centerIn: parent; spacing: parent.glifo.length === 0 ? 0 : 5
       Txt { text: parent.parent.glifo; color: parent.parent.cor; font.pixelSize: 19 }
       Txt { text: parent.parent.valor; color: parent.parent.cor; font.pixelSize: 17 } }
     MouseArea { anchors.fill: parent; onClicked: parent.toque() }
@@ -148,6 +151,9 @@ PanelWindow {
   Dados { id: dBri;   comando: ["tx-ctl", "bri"];     cada: 4000; ativo: bar.aberto }
   Dados { id: dTog;   comando: ["tx-ctl", "toggles"]; cada: 4000; ativo: bar.aberto }
   Timer { id: refresca; interval: 1000; onTriggered: dTog.atualizar() }
+  Dados { id: dPausa; comando: ["dunstctl", "is-paused"]; cada: 10000 }
+  Dados { id: dNot;   comando: ["tx-notifs"];   cada: 3000; ativo: bar.aberto && bar.vista === "notif" }
+  Timer { id: refresca2; interval: 500; onTriggered: { dPausa.atualizar(); dNot.atualizar() } }
 
   // ---------- barra ----------
   MouseArea { width: parent.width; height: bar.altura; onClicked: bar.mostrar("paginas") }
@@ -176,7 +182,8 @@ PanelWindow {
     anchors.right: parent.right; anchors.rightMargin: 8
     y: 6; height: 44; radius: 22; color: bar.cFundo; width: dir.width + 12
     Row { id: dir; anchors.centerIn: parent
-      Icone { glifo: "\uf24d"; largura: 48; onToque: { if (!janelaPainel.visible) Quickshell.execDetached(["i3-msg", "-q", "mark tx_alvo"]); bar.mostrar("janela") } }
+      Icone { glifo: "\uf24d"; largura: 42; onToque: { if (!janelaPainel.visible) Quickshell.execDetached(["i3-msg", "-q", "mark tx_alvo"]); bar.mostrar("janela") } }
+      Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 42; cor: bar.pausado ? bar.cLove : bar.cTexto; onToque: bar.mostrar("notif") }
       Chip { glifo: "\uf0c2"; valor: (bar.wth.t || "?").replace("+", "").replace("C", ""); cor: bar.cFoam; onToque: bar.mostrar("paginas", 0) }
       Chip { glifo: bar.iconeBateria(bar.bt.p, bar.bt.s); valor: (bar.bt.p || 0) + "%"
         cor: bar.bt.s === "CHARGING" ? bar.cFoam : (bar.bt.p <= 20 ? bar.cLove : bar.cTexto)
@@ -310,6 +317,33 @@ PanelWindow {
         Icone { glifo: "\uf00d  fechar janela"; largura: 676; alto: 64; tamanho: 22; cor: bar.cLove; fundo: "#33eb6f92"
           onToque: { Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] kill"]); bar.aberto = false } }
       }
+    }
+
+    // --- notificações (sino) ---
+    Item {
+      visible: bar.vista === "notif"
+      anchors.fill: parent; anchors.margins: 14
+      Row { id: nTopo; spacing: 8
+        Txt { text: "\uf0f3  notificações"; color: bar.cRose; width: 340; anchors.verticalCenter: parent.verticalCenter }
+        Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 150; alto: 52; tamanho: 24; cor: bar.pausado ? bar.cLove : bar.cTexto; fundo: bar.cCartao
+          onToque: { Quickshell.execDetached(["dunstctl", "set-paused", "toggle"]); refresca2.restart() } }
+        Icone { glifo: "\uf1f8"; largura: 150; alto: 52; tamanho: 24; fundo: bar.cCartao
+          onToque: { Quickshell.execDetached(["tx-notifs", "limpar"]); refresca2.restart() } }
+      }
+      ListView {
+        anchors.top: nTopo.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
+        width: parent.width; clip: true; spacing: 8
+        model: bar.notifs.slice(0, 20)
+        delegate: Rectangle { required property var modelData
+          width: ListView.view.width; height: col.height + 20; radius: 16; color: bar.cCartao
+          Column { id: col; x: 12; y: 10; width: parent.width - 24; spacing: 2
+            Txt { text: modelData.a; font.pixelSize: 13; color: bar.cSub }
+            Txt { text: modelData.s; font.bold: true; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+            Txt { text: modelData.b; font.pixelSize: 16; color: bar.cSub; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight }
+          }
+        }
+      }
+      Txt { anchors.centerIn: parent; visible: bar.notifs.length === 0; color: bar.cMudo; text: "\uf0f3  nenhuma notificação" }
     }
 
     // --- calendário (abre ao tocar na hora) ---
