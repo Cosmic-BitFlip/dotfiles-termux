@@ -34,6 +34,7 @@ PanelWindow {
   property var    bt: dado(dBat.texto)
   property var    sy: dado(dSis.texto)
   property var    tg: dado(dTog.texto)
+  property var    wf: dado(dWifi.texto)
   property bool   pausado: dPausa.texto.trim() === "true"
   property var    notifs: lerNotifs(dNot.texto)
 
@@ -151,6 +152,7 @@ PanelWindow {
   Dados { id: dBri;   comando: ["tx-ctl", "bri"];     cada: 4000; ativo: bar.aberto }
   Dados { id: dTog;   comando: ["tx-ctl", "toggles"]; cada: 4000; ativo: bar.aberto }
   Timer { id: refresca; interval: 1000; onTriggered: dTog.atualizar() }
+  Dados { id: dWifi;  comando: ["tx-ctl", "wifi"];    cada: 15000; ativo: bar.aberto }
   Dados { id: dPausa; comando: ["dunstctl", "is-paused"]; cada: 10000 }
   Dados { id: dNot;   comando: ["tx-notifs"];   cada: 3000; ativo: bar.aberto && bar.vista === "notif" }
   Timer { id: refresca2; interval: 800; onTriggered: { dPausa.atualizar(); dNot.atualizar() } }
@@ -268,6 +270,12 @@ PanelWindow {
             Txt { text: "\uf185"; color: bar.cRose; font.pixelSize: 26; width: 36; anchors.verticalCenter: parent.verticalCenter }
             Barra { width: 560; from: 20; to: 100; value: Number(dBri.texto) || 60
               onPressedChanged: if (!pressed) Quickshell.execDetached(["tx-ctl", "bri", String(Math.round(value))]) } }
+          Rectangle { width: 610; height: 56; radius: 18; color: bar.cCartao
+            Txt { x: 18; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; font.pixelSize: 17
+              color: bar.wf.on === 1 ? bar.cFoam : bar.cMudo
+              text: bar.wf.on === 1 ? "\uf1eb  " + bar.wf.s + "   " + bar.wf.r + " dBm   " + bar.wf.v + " Mb/s   " + (bar.wf.f > 5000 ? "5G" : "2.4G") : "\uf1eb  sem Wi-Fi" }
+            MouseArea { anchors.fill: parent
+              onClicked: { Quickshell.execDetached(["sh", "-c", "timeout -s KILL 10 am start -a android.settings.panel.action.INTERNET_CONNECTIVITY </dev/null >/dev/null 2>&1"]); bar.aberto = false } } }
           Row { spacing: 6
             Icone { glifo: "\uf0eb"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.torch === 1 ? bar.cPine : bar.cCartao
               onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); refresca.restart() } }

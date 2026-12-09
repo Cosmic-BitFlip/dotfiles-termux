@@ -34,6 +34,15 @@ toggles(){
   echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0),\"dnd\":$([ "$(dunstctl is-paused 2>/dev/null)" = true ] && echo 1 || echo 0)}"
 }
 
+wifi(){
+  j=$(timeout -s KILL 8 termux-wifi-connectioninfo </dev/null 2>/dev/null | tr -d '\n' | sed 's/": */":/g')
+  if [ -n "$j" ]; then echo "$j" > "$C/wifi"; else j=$(cat "$C/wifi" 2>/dev/null); fi
+  s=$(echo "$j" | jget ssid | tr -d '"\\'); r=$(echo "$j" | jget rssi)
+  v=$(echo "$j" | jget link_speed_mbps); f=$(echo "$j" | jget frequency_mhz)
+  case $s in ""|*unknown*) on=0;; *) on=1;; esac
+  echo "{\"on\":$on,\"s\":\"$s\",\"r\":${r:-0},\"v\":${v:-0},\"f\":${f:-0}}"
+}
+
 # ---- ações ----
 vol(){
   if [ -n "$1" ]; then pactl set-sink-volume @DEFAULT_SINK@ "${1%.*}%"
@@ -117,6 +126,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|apps|launch|bat|sys|weather|vol|bri|toggles|torch|touchmode|dnd|kbd) "$@";;
+  boot|wallset|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|dnd|kbd) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac
