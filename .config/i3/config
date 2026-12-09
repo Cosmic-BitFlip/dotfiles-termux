@@ -17,3 +17,4 @@ exec --no-startup-id tx-ctl boot
 for_window [title="^tx-apps$"] floating enable, border none, move position 8 px 64 px
 for_window [title="^tx-painel$"] floating enable, border none, move position 8 px 64 px
 no_focus [title="^tx-painel$"]
+for_window [window_role="GtkFileChooserDialog"] floating enable, resize set 700 1500, move position 10 60
