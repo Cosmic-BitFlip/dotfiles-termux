@@ -505,7 +505,8 @@ PanelWindow {
           onToque: { bar.aberto = false; Quickshell.execDetached(["pkill", "-x", "quickshell"]) } }
         Icone { glifo: dGpu.texto.trim() === "off" ? "\uf2db  GPU: desligada" : "\uf2db  GPU: ligada"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { Quickshell.execDetached(["tx-gpu", "toggle"]); rGpu.restart() } }
-        Item { width: 333; height: 72 }
+        Icone { glifo: "\uf021  recarregar i3"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+          onToque: { bar.aberto = false; Quickshell.execDetached(["i3-msg", "-q", "reload"]) } }
         Icone { glifo: cfg.armado === "tudo" ? "\uf071  toque de novo" : "\uf01e  reiniciar tudo"; largura: 333; alto: 72; tamanho: 22
           cor: bar.cLove; fundo: cfg.armado === "tudo" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "tudo") { cfg.armado = ""; bar.aberto = false
