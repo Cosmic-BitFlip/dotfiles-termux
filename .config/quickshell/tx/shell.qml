@@ -176,12 +176,12 @@ PanelWindow {
     anchors.right: parent.right; anchors.rightMargin: 8
     y: 6; height: 44; radius: 22; color: bar.cFundo; width: dir.width + 12
     Row { id: dir; anchors.centerIn: parent
+      Icone { glifo: "\uf24d"; largura: 48; onToque: { if (!janelaPainel.visible) Quickshell.execDetached(["i3-msg", "-q", "mark tx_alvo"]); bar.mostrar("janela") } }
       Chip { glifo: "\uf0c2"; valor: (bar.wth.t || "?").replace("+", "").replace("C", ""); cor: bar.cFoam; onToque: bar.mostrar("paginas", 0) }
       Chip { glifo: bar.iconeBateria(bar.bt.p, bar.bt.s); valor: (bar.bt.p || 0) + "%"
         cor: bar.bt.s === "CHARGING" ? bar.cFoam : (bar.bt.p <= 20 ? bar.cLove : bar.cTexto)
         onToque: bar.mostrar("paginas", 2) }
       Chip { glifo: ""; valor: Qt.formatTime(bar.agora, "HH:mm"); onToque: bar.mostrar("calendario") }
-      Icone { glifo: "\uf24d"; largura: 48; onToque: bar.mostrar("janela") }
     }
   }
 
@@ -296,7 +296,7 @@ PanelWindow {
             model: [ { g: "\uf009", c: "layout default" }, { g: "\uf24d", c: "layout tabbed" }, { g: "\uf0c9", c: "layout stacking" },
                      { g: "\uf2d2", c: "floating toggle" }, { g: "\uf065", c: "fullscreen toggle" } ]
             Icone { required property var modelData; glifo: modelData.g; largura: 128; alto: 64; tamanho: 26; fundo: bar.cCartao
-              onToque: Quickshell.execDetached(["i3-msg", "-q", modelData.c]) }
+              onToque: Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] " + modelData.c]) }
           }
         }
         Row { spacing: 8
@@ -304,11 +304,11 @@ PanelWindow {
           Repeater {
             model: 4
             Icone { required property int index; glifo: String(index + 1); largura: 110; alto: 64; tamanho: 26; fundo: bar.cCartao
-              onToque: Quickshell.execDetached(["i3-msg", "-q", "move container to workspace number " + (index + 1)]) }
+              onToque: Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] move container to workspace number " + (index + 1)]) }
           }
         }
         Icone { glifo: "\uf00d  fechar janela"; largura: 676; alto: 64; tamanho: 22; cor: bar.cLove; fundo: "#33eb6f92"
-          onToque: { Quickshell.execDetached(["i3-msg", "-q", "kill"]); bar.aberto = false } }
+          onToque: { Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] kill"]); bar.aberto = false } }
       }
     }
 

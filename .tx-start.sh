@@ -27,9 +27,12 @@ if command -v virgl_test_server_android >/dev/null 2>&1; then
     pgrep -f virgl_test_server >/dev/null 2>&1 && export GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.0
   fi
 fi
+mkdir -p "$HOME/.cache"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$HOME/.cache/tx-bus"
+pgrep -f 'dbus-daemon.*tx-bus' >/dev/null || { rm -f "$HOME/.cache/tx-bus"; dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork; }
 if ! pgrep -x i3 >/dev/null 2>&1; then
   if command -v dbus-launch >/dev/null 2>&1; then
-    nohup dbus-launch --exit-with-session i3 -c "$HOME/.config/i3/config" >"$L/i3.log" 2>&1 &
+    nohup i3 -c "$HOME/.config/i3/config" >"$L/i3.log" 2>&1 &
   else
     nohup i3 -c "$HOME/.config/i3/config" >"$L/i3.log" 2>&1 &
   fi
