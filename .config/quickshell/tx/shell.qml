@@ -11,7 +11,9 @@ PanelWindow {
   id: bar
 
   // ---------- ajustes (edite aqui) ----------
-  property int    altura: 56
+  property int    altura: BarraCfg.alt
+  property int    ico: BarraCfg.ico
+  property real   esc: ico / 22
   property string fonte: "JetBrainsMono Nerd Font"
   property color  cFundo: Tema.fundo   // base com transparência
   property color  cCartao: Tema.overlay
@@ -38,7 +40,7 @@ PanelWindow {
   property bool   pausado: dPausa.texto.trim() === "true"
   property var    notifs: lerNotifs(dNot.texto)
 
-  anchors { top: true; left: true; right: true }
+  anchors { top: BarraCfg.pos !== "base"; bottom: BarraCfg.pos === "base"; left: true; right: true }
   implicitHeight: altura
   exclusiveZone: altura                 // o painel cobre as janelas, não empurra
   color: "transparent"
@@ -56,6 +58,17 @@ PanelWindow {
     if (pag !== undefined) paginas.currentIndex = pag
     aberto = true
   }
+  function aplicarBarra(k, v) {
+    Quickshell.execDetached(["sh", "-c", 'tx-barra set "$1" "$2"; sleep 0.3; pkill -x quickshell', "sh", k, v])
+  }
+  function posJanela(titulo, alturaJ) {
+    var h = bar.screen ? bar.screen.height : 1640
+    var y = BarraCfg.pos === "base" ? h - bar.altura - 8 - alturaJ : bar.altura + 8
+    I3.dispatch('[title="^' + titulo + '$"] move position 8 px ' + y + ' px')
+    Quickshell.execDetached(["tx-kbdfix", titulo, String(alturaJ)])
+  }
+  Timer { id: posP; interval: 150; onTriggered: bar.posJanela("tx-painel", 560) }
+  Timer { id: posA; interval: 150; onTriggered: bar.posJanela("tx-apps", 700) }
   function aplicarWallpaper(arquivo, destino) {
     Quickshell.execDetached(["sh", "-c", 'cp "$1" "$HOME/.config/$2" && mkdir -p "$HOME/.cache/tx" && echo "$1" > "$HOME/.cache/tx/sel-$2" && tx-ctl wallset', "sh", arquivo, destino])
   }
@@ -82,10 +95,10 @@ PanelWindow {
     property string valor: ""
     property color cor: bar.cTexto
     signal toque()
-    width: linha.width + 10; height: 44
+    width: linha.width + 10; height: bar.altura - 12
     Row { id: linha; anchors.centerIn: parent; spacing: parent.glifo.length === 0 ? 0 : 5
-      Txt { text: parent.parent.glifo; color: parent.parent.cor; font.pixelSize: 19 }
-      Txt { text: parent.parent.valor; color: parent.parent.cor; font.pixelSize: 17 } }
+      Txt { text: parent.parent.glifo; color: parent.parent.cor; font.pixelSize: bar.ico - 3 }
+      Txt { text: parent.parent.valor; color: parent.parent.cor; font.pixelSize: bar.ico - 5 } }
     MouseArea { anchors.fill: parent; onClicked: parent.toque() }
   }
 
@@ -164,31 +177,31 @@ PanelWindow {
   MouseArea { width: parent.width; height: bar.altura; onClicked: bar.mostrar("paginas") }
 
   Rectangle {                          // pílula da esquerda
-    x: 8; y: 6; height: 44; radius: 22; color: bar.cFundo; width: esq.width + 16
+    x: 8; y: (bar.altura - height) / 2; height: bar.altura - 12; radius: height / 2; color: bar.cFundo; width: esq.width + 16
     Row { id: esq; anchors.centerIn: parent; spacing: 2
-      Icone { glifo: "\uf1b0"; cor: bar.cRose; tamanho: 26; largura: 52
+      Icone { alto: bar.altura - 12; glifo: "\uf1b0"; cor: bar.cRose; tamanho: bar.ico + 4; largura: Math.round(52 * bar.esc)
         onToque: { bar.aberto = false; bar.appsAberto = !bar.appsAberto } }
       Repeater {
         model: 4
         Item { required property int index
           property bool ativo: I3.focusedWorkspace && I3.focusedWorkspace.number === index + 1
-          width: 38; height: 44
+          width: 38; height: bar.altura - 12
           Rectangle { anchors.centerIn: parent; height: 14; radius: 7
             width: parent.ativo ? 30 : 14; color: parent.ativo ? bar.cPine : bar.cMudo }
           MouseArea { anchors.fill: parent; onClicked: I3.dispatch("workspace number " + (parent.index + 1)) } }
       }
-      Item { width: 10; height: 44 }   // folga: o teclado fica longe dos pontos
-      Icone { glifo: "\uf11c"; largura: 60; fundo: bar.cCartao
+      Item { width: 10; height: bar.altura - 12 }   // folga: o teclado fica longe dos pontos
+      Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf11c"; largura: Math.round(60 * bar.esc); fundo: bar.cCartao
         onToque: Quickshell.execDetached(["tx-ctl", "kbd"]) }
     }
   }
 
   Rectangle {                          // pílula da direita
     anchors.right: parent.right; anchors.rightMargin: 8
-    y: 6; height: 44; radius: 22; color: bar.cFundo; width: dir.width + 12
+    y: (bar.altura - height) / 2; height: bar.altura - 12; radius: height / 2; color: bar.cFundo; width: dir.width + 12
     Row { id: dir; anchors.centerIn: parent
-      Icone { glifo: "\uf24d"; largura: 42; onToque: { if (!janelaPainel.visible) Quickshell.execDetached(["i3-msg", "-q", "mark tx_alvo"]); bar.mostrar("janela") } }
-      Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 42; cor: bar.pausado ? bar.cLove : bar.cTexto; onToque: bar.mostrar("notif") }
+      Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf24d"; largura: Math.round(42 * bar.esc); onToque: { if (!janelaPainel.visible) Quickshell.execDetached(["i3-msg", "-q", "mark tx_alvo"]); bar.mostrar("janela") } }
+      Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: Math.round(42 * bar.esc); cor: bar.pausado ? bar.cLove : bar.cTexto; onToque: bar.mostrar("notif") }
       Chip { glifo: "\uf0c2"; valor: (bar.wth.t || "?").replace("+", "").replace("C", ""); cor: bar.cFoam; onToque: bar.mostrar("paginas", 0) }
       Chip { glifo: bar.iconeBateria(bar.bt.p, bar.bt.s); valor: (bar.bt.p || 0) + "%"
         cor: bar.bt.s === "CHARGING" ? bar.cFoam : (bar.bt.p <= 20 ? bar.cLove : bar.cTexto)
@@ -202,6 +215,7 @@ PanelWindow {
   FloatingWindow {                     // painel: janela própria, o dock da barra não cresce
     id: janelaPainel
     title: "tx-painel"
+    onVisibleChanged: if (visible) posP.restart()
     visible: bar.aberto || cx.opacity > 0
     implicitWidth: 704; implicitHeight: 560
     color: "transparent"
@@ -209,7 +223,7 @@ PanelWindow {
   // ---------- painel ----------
   Rectangle {
     id: cx
-    width: parent.width; height: bar.painelAltura - 6; y: bar.aberto ? 0 : -24; opacity: bar.aberto ? 1 : 0
+    width: parent.width; height: bar.painelAltura - 6; y: BarraCfg.pos === "base" ? parent.height - height + (bar.aberto ? 0 : 24) : (bar.aberto ? 0 : -24); opacity: bar.aberto ? 1 : 0
     Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
     Behavior on opacity { NumberAnimation { duration: 160 } }
     radius: 24; color: bar.cFundo; border.width: 2; border.color: bar.cCartao; clip: true
@@ -397,6 +411,23 @@ PanelWindow {
       property string sub: ""      // "" = menu | tiling | wall | sessao
       property string armado: ""   // botão perigoso esperando o segundo toque
       Timer { id: rearma; interval: 3000; onTriggered: cfg.armado = "" }
+      Column { visible: cfg.sub === "barra"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; width: parent.width; spacing: 10
+        Txt { text: "posição (a barra reinicia ao tocar)"; color: bar.cSub; font.pixelSize: 16 }
+        Row { spacing: 10
+          Icone { glifo: "\uf077  topo"; largura: 333; alto: 64; tamanho: 22; fundo: BarraCfg.pos !== "base" ? bar.cPine : bar.cCartao; onToque: bar.aplicarBarra("pos", "topo") }
+          Icone { glifo: "\uf078  base"; largura: 333; alto: 64; tamanho: 22; fundo: BarraCfg.pos === "base" ? bar.cPine : bar.cCartao; onToque: bar.aplicarBarra("pos", "base") } }
+        Txt { text: "altura"; color: bar.cSub; font.pixelSize: 16 }
+        Row { spacing: 10
+          Repeater { model: [48, 56, 64]
+            Icone { required property int modelData; glifo: String(modelData); largura: 218; alto: 56; tamanho: 22
+              fundo: BarraCfg.alt === modelData ? bar.cPine : bar.cCartao; onToque: bar.aplicarBarra("alt", String(modelData)) } } }
+        Txt { text: "ícones"; color: bar.cSub; font.pixelSize: 16 }
+        Row { spacing: 10
+          Repeater { model: [{ t: "pequeno", v: 18 }, { t: "médio", v: 22 }, { t: "grande", v: 26 }]
+            Icone { required property var modelData; glifo: modelData.t; largura: 218; alto: 56; tamanho: 20
+              fundo: BarraCfg.ico === modelData.v ? bar.cPine : bar.cCartao; onToque: bar.aplicarBarra("ico", String(modelData.v)) } } }
+      }
+
       property string fam: ""
       property var tm: { try { return JSON.parse(dTemas.texto) } catch (e) { return ({ atual: "", familias: [] }) } }
       property var variantes: { var r = tm.familias.filter(function (x) { return x.f === fam }); return r.length ? r[0].v : [] }
@@ -430,13 +461,14 @@ PanelWindow {
 
       Row { id: cabCfg; spacing: 14; height: 44
         Icone { glifo: "\uf053"; cor: bar.cRose; onToque: { if (cfg.sub === "tema" && cfg.fam !== "") cfg.fam = ""; else if (cfg.sub !== "") cfg.sub = ""; else bar.vista = "paginas" } }
-        Txt { text: "\uf013  " + (cfg.sub === "tiling" ? "Tiling" : cfg.sub === "wall" ? "Wallpaper" : cfg.sub === "sessao" ? "Sessão" : cfg.sub === "tema" ? (cfg.fam !== "" ? cfg.fam : "Tema") : "Configurações")
+        Txt { text: "\uf013  " + (cfg.sub === "tiling" ? "Tiling" : cfg.sub === "wall" ? "Wallpaper" : cfg.sub === "sessao" ? "Sessão" : cfg.sub === "tema" ? (cfg.fam !== "" ? cfg.fam : "Tema") : cfg.sub === "barra" ? "Barra" : "Configurações")
               color: bar.cRose; font.bold: true; anchors.verticalCenter: parent.verticalCenter } }
       Grid { visible: cfg.sub === ""; anchors.top: cabCfg.bottom; anchors.topMargin: 16; columns: 2; spacing: 12
         Icone { glifo: "\uf009  Tiling"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tiling" }
         Icone { glifo: "\uf03e  Wallpaper"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "wall" }
         Icone { glifo: "\uf011  Sessão"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "sessao" }
         Icone { glifo: "\uf1fc  Tema"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tema" }
+        Icone { glifo: "\uf0c9  Barra"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "barra" }
       }
       Column { visible: cfg.sub === "tiling"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; width: parent.width; spacing: 10
         Txt { text: "layout das janelas deste workspace"; color: bar.cSub; font.pixelSize: 16 }
@@ -487,6 +519,7 @@ PanelWindow {
   FloatingWindow {                     // menu de apps: janela própria, o i3 dá foco (busca com teclado)
     id: janelaApps
     title: "tx-apps"
+    onVisibleChanged: if (visible) posA.restart()
     visible: bar.appsAberto
     implicitWidth: 704; implicitHeight: 700
     color: "transparent"
