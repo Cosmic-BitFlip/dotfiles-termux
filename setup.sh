@@ -11,7 +11,7 @@ mkdir -p "$T"
 say "pacotes"
 pkg update -y && pkg install -y x11-repo && apt update -y
 pkg install -y \
-  i3 dunst quickshell libnotify xcompmgr st xdotool \
+  i3 dbus dunst quickshell libnotify xcompmgr st xdotool \
   xorg-xrdb xorg-xprop xorg-xrandr xorg-xsetroot xorg-setxkbmap \
   pulseaudio papirus-icon-theme ttf-nerd-fonts-symbols fontconfig fontconfig-utils \
   virglrenderer-android mesa-demos firefox pcmanfm mpv maim xclip imagemagick jq ripgrep git curl unzip \

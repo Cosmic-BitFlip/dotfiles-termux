@@ -94,6 +94,7 @@ wallset(){
 }
 bar_start(){  # barra e painéis; sem VirGL (ele derruba clientes Qt/GTK)
   pgrep -x quickshell >/dev/null && return
+  export I3SOCK=${I3SOCK:-$(i3 --get-socketpath 2>/dev/null)}
   mkdir -p "$HOME/.tx-home"; cd "$HOME"
   env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
     setsid -f quickshell -c tx </dev/null >"$HOME/.tx-home/qs.log" 2>&1

@@ -169,7 +169,6 @@ PanelWindow {
       Item { width: 10; height: 44 }   // folga: o teclado fica longe dos pontos
       Icone { glifo: "\uf11c"; largura: 60; fundo: bar.cCartao
         onToque: Quickshell.execDetached(["tx-ctl", "kbd"]) }
-      Icone { glifo: "\uf24d"; largura: 52; onToque: bar.mostrar("janela") }
     }
   }
 
@@ -177,11 +176,12 @@ PanelWindow {
     anchors.right: parent.right; anchors.rightMargin: 8
     y: 6; height: 44; radius: 22; color: bar.cFundo; width: dir.width + 12
     Row { id: dir; anchors.centerIn: parent
-      Chip { glifo: "\uf0c2"; valor: bar.wth.t || "?"; cor: bar.cFoam; onToque: bar.mostrar("paginas", 0) }
+      Chip { glifo: "\uf0c2"; valor: (bar.wth.t || "?").replace("+", "").replace("C", ""); cor: bar.cFoam; onToque: bar.mostrar("paginas", 0) }
       Chip { glifo: bar.iconeBateria(bar.bt.p, bar.bt.s); valor: (bar.bt.p || 0) + "%"
         cor: bar.bt.s === "CHARGING" ? bar.cFoam : (bar.bt.p <= 20 ? bar.cLove : bar.cTexto)
         onToque: bar.mostrar("paginas", 2) }
       Chip { glifo: ""; valor: Qt.formatTime(bar.agora, "HH:mm"); onToque: bar.mostrar("calendario") }
+      Icone { glifo: "\uf24d"; largura: 48; onToque: bar.mostrar("janela") }
     }
   }
 
