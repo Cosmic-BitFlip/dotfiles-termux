@@ -153,7 +153,7 @@ PanelWindow {
   Timer { id: refresca; interval: 1000; onTriggered: dTog.atualizar() }
   Dados { id: dPausa; comando: ["dunstctl", "is-paused"]; cada: 10000 }
   Dados { id: dNot;   comando: ["tx-notifs"];   cada: 3000; ativo: bar.aberto && bar.vista === "notif" }
-  Timer { id: refresca2; interval: 500; onTriggered: { dPausa.atualizar(); dNot.atualizar() } }
+  Timer { id: refresca2; interval: 800; onTriggered: { dPausa.atualizar(); dNot.atualizar() } }
 
   // ---------- barra ----------
   MouseArea { width: parent.width; height: bar.altura; onClicked: bar.mostrar("paginas") }
@@ -328,7 +328,7 @@ PanelWindow {
         Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 150; alto: 52; tamanho: 24; cor: bar.pausado ? bar.cLove : bar.cTexto; fundo: bar.cCartao
           onToque: { Quickshell.execDetached(["dunstctl", "set-paused", "toggle"]); refresca2.restart() } }
         Icone { glifo: "\uf1f8"; largura: 150; alto: 52; tamanho: 24; fundo: bar.cCartao
-          onToque: { Quickshell.execDetached(["tx-notifs", "limpar"]); refresca2.restart() } }
+          onToque: { Quickshell.execDetached(["sh", "-c", "date +%T >>$HOME/.cache/tx/limpar.log; echo dbus=$DBUS_SESSION_BUS_ADDRESS >>$HOME/.cache/tx/limpar.log; dbus-send --session --print-reply --dest=org.freedesktop.Notifications /org/freedesktop/Notifications org.dunstproject.cmd0.NotificationClearHistory >>$HOME/.cache/tx/limpar.log 2>&1; echo rc=$? >>$HOME/.cache/tx/limpar.log; echo bytes0=$(tx-notifs | wc -c) >>$HOME/.cache/tx/limpar.log; sleep 4; echo bytes4=$(tx-notifs | wc -c) >>$HOME/.cache/tx/limpar.log"]); dNot.texto = "[]"; refresca2.restart() } }
       }
       ListView {
         anchors.top: nTopo.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
