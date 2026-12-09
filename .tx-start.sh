@@ -3,6 +3,7 @@ export DISPLAY=:0
 export XDG_RUNTIME_DIR="${TMPDIR:-$PREFIX/tmp}"
 export PATH="$HOME/.local/bin:$PATH"
 export MOZ_USE_XINPUT2=1
+export PULSE_SERVER=127.0.0.1
 # termux-exec: faz shebangs /usr/bin/env funcionarem
 if [ -z "$LD_PRELOAD" ]; then
   for l in "$PREFIX/lib/libtermux-exec-ld-preload.so" "$PREFIX/lib/libtermux-exec.so"; do
