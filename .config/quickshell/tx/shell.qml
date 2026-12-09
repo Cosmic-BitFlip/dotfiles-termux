@@ -167,6 +167,8 @@ PanelWindow {
   Dados { id: dVol;   comando: ["tx-ctl", "vol"];     cada: 4000; ativo: bar.aberto }
   Dados { id: dBri;   comando: ["tx-ctl", "bri"];     cada: 4000; ativo: bar.aberto }
   Dados { id: dTog;   comando: ["tx-ctl", "toggles"]; cada: 4000; ativo: bar.aberto }
+  Dados { id: dGpu;   comando: ["tx-gpu", "show"];    cada: 600000; ativo: bar.aberto && cfg.sub === "sessao" }
+  Timer { id: rGpu; interval: 500; onTriggered: dGpu.atualizar() }
   Timer { id: refresca; interval: 1000; onTriggered: dTog.atualizar() }
   Dados { id: dWifi;  comando: ["tx-ctl", "wifi"];    cada: 15000; ativo: bar.aberto }
   Dados { id: dPausa; comando: ["dunstctl", "is-paused"]; cada: 10000 }
@@ -501,6 +503,8 @@ PanelWindow {
             Quickshell.execDetached(["sh", "-c", 'f=$(grep -lx "Name=Termux" "$PREFIX"/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop 2>/dev/null | head -1); e=$(grep -m1 "^Exec=" "$f" 2>/dev/null | cut -c6- | sed "s/ *%[a-zA-Z]//g"); if [ -n "$e" ]; then timeout --foreground -s KILL 20 sh -c "$e" </dev/null >/dev/null 2>&1; else timeout -s KILL 10 am start -n com.termux/.app.TermuxActivity </dev/null >/dev/null 2>&1; fi']) } }
         Icone { glifo: "\uf021  reiniciar barras"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { bar.aberto = false; Quickshell.execDetached(["pkill", "-x", "quickshell"]) } }
+        Icone { glifo: dGpu.texto.trim() === "off" ? "\uf2db  GPU: desligada" : "\uf2db  GPU: ligada"; largura: 676; alto: 72; tamanho: 22; fundo: bar.cCartao
+          onToque: { Quickshell.execDetached(["tx-gpu", "toggle"]); rGpu.restart() } }
         Icone { glifo: cfg.armado === "tudo" ? "\uf071  toque de novo" : "\uf01e  reiniciar tudo"; largura: 333; alto: 72; tamanho: 22
           cor: bar.cLove; fundo: cfg.armado === "tudo" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "tudo") { cfg.armado = ""; bar.aberto = false

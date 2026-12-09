@@ -17,7 +17,9 @@ if ! pgrep -f "termux-x11 .*:0" >/dev/null 2>&1; then
 fi
 (timeout 5 termux-x11-preference "fullscreen:true" "showAdditionalKbd:false" >/dev/null 2>&1 &)
 # GPU: VirGL (Mali via Android). Zink nao funciona no termux-x11.
-if command -v virgl_test_server_android >/dev/null 2>&1; then
+if [ "$(cat "$HOME/.config/tx/gpu" 2>/dev/null)" = off ]; then
+  pkill -f virgl_test_server 2>/dev/null
+elif command -v virgl_test_server_android >/dev/null 2>&1; then
   vprobe() { GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.0 timeout 8 glxinfo -B </dev/null 2>&1 | grep -q 'renderer string: virgl'; }
   vstart() { pkill -f virgl_test_server 2>/dev/null; sleep 0.3; (virgl_test_server_android >"$L/virgl.log" 2>&1 &); sleep 1; }
   pgrep -f virgl_test_server >/dev/null 2>&1 || vstart

@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# tx-gpu on|off|toggle|show  (vale após reiniciar a sessão)
+f="$HOME/.config/tx/gpu"; mkdir -p "$HOME/.config/tx"
+cur=$(cat "$f" 2>/dev/null); [ "$cur" = off ] || cur=on
+case "$1" in
+  on|off) echo "$1" > "$f"; echo "$1" ;;
+  toggle) [ "$cur" = on ] && n=off || n=on; echo "$n" > "$f"; echo "$n" ;;
+  *) echo "$cur" ;;
+esac
