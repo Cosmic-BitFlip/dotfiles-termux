@@ -8,10 +8,6 @@ gaps outer 0
 
 # cores (gerado por tx-tema)
 include ~/.cache/tx/i3-cores
-client.focused          $rose $overlay $text $pine $rose
-client.focused_inactive $pine $base $subtle $overlay $pine
-client.unfocused        $overlay $base $muted $overlay $overlay
-client.urgent           $love $love $base $love $love
 
 for_window [window_type="dialog"] floating enable
 for_window [window_type="utility"] floating enable

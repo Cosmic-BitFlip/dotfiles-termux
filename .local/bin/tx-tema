@@ -9,6 +9,7 @@ gerar() {
     "$1" "$base" "$mantle" "$overlay" "$muted" "$subtle" "$text" "$rose" "$pine" "$foam" "$love" "$iris" "$gold" > "$T/tema.json.tmp" && mv "$T/tema.json.tmp" "$T/tema.json"
   printf 'set $base %s\nset $overlay %s\nset $muted %s\nset $subtle %s\nset $text %s\nset $rose %s\nset $pine %s\nset $love %s\n' \
     "$base" "$overlay" "$muted" "$subtle" "$text" "$rose" "$pine" "$love" > "$T/i3-cores"
+  printf 'client.focused          $rose $overlay $text $pine $rose\nclient.focused_inactive $pine $base $subtle $overlay $pine\nclient.unfocused        $overlay $base $muted $overlay $overlay\nclient.urgent           $love $love $base $love $love\n' >> "$T/i3-cores"
   cat > "$HOME/.config/dunst/dunstrc.d/10-tema.conf" <<EOF
 [global]
     frame_color = "$rose"
