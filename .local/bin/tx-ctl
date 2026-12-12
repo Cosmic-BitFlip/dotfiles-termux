@@ -137,7 +137,7 @@ boot(){
   for p in $(pgrep -f "tx-ctl boot"); do [ "$p" != "$$" ] && kill "$p" 2>/dev/null; done
   tx-tema gen 2>/dev/null; tx-barra gen 2>/dev/null; xrdb -merge ~/.Xresources 2>/dev/null; xrdb -merge "$HOME/.cache/tx/Xtema" 2>/dev/null
   if command -v hsetroot >/dev/null; then wallset; else xsetroot -solid '#191724'; fi
-  pkill -x xcompmgr; xcompmgr -n &
+  pkill -x picom; picom &
   dunstctl is-paused >/dev/null 2>&1 || dunst &
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
   timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; }
