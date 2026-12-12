@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# setup.sh: instala o tx-home (i3 + Quickshell + dunst, Rose Pine) no Termux
+# setup.sh: instala o tx-home (i3 + Quickshell, Rose Pine) no Termux
 # uso: git clone https://github.com/Cosmic-BitFlip/dotfiles-termux && bash dotfiles-termux/setup.sh
 set -u
 R=$(cd "$(dirname "$0")" && pwd)
@@ -11,7 +11,7 @@ mkdir -p "$T"
 say "pacotes"
 pkg update -y && pkg install -y x11-repo && apt update -y
 pkg install -y \
-  i3 dbus dunst quickshell python termux-api libnotify picom st xdotool \
+  i3 dbus cava quickshell python termux-api libnotify picom st xdotool \
   xorg-xrdb xorg-xprop xorg-xrandr xorg-xsetroot xorg-setxkbmap \
   pulseaudio papirus-icon-theme ttf-nerd-fonts-symbols fontconfig fontconfig-utils \
   virglrenderer-android mesa-demos firefox pcmanfm mpv maim xclip imagemagick jq ripgrep git curl unzip \
@@ -42,13 +42,17 @@ if ! command -v svkbd-mobile-intl >/dev/null; then
 fi
 
 say "arquivos (backup do que existir em $B)"
-cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
+cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -path './.config/wallpaper*' ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
   f=${f#./}; d=$HOME/$f
   [ -e "$d" ] && { mkdir -p "$B/$(dirname "$f")"; cp -p "$d" "$B/$f"; }
   mkdir -p "$(dirname "$d")"; cp -p "$f" "$d"
 done
+# wallpapers: nunca sobrescreve; os padrões só entram se não existirem, e as pastas do picker são criadas vazias
+for w in wallpaper wallpaper-land; do [ -e "$R/.config/$w" ] && [ ! -e "$HOME/.config/$w" ] && cp -r "$R/.config/$w" "$HOME/.config/$w"; done
+mkdir -p "$HOME/.config/wallpapers-h" "$HOME/.config/wallpapers-v"
 mkdir -p "$HOME/.cache/tx" "$HOME/.tx-home"
-chmod +x "$HOME/.tx-start.sh" "$HOME/.local/bin/tx-ctl" 2>/dev/null
+chmod +x "$HOME/.tx-start.sh" "$HOME"/.local/bin/tx-* 2>/dev/null
+"$HOME/.local/bin/tx-visual" apply 2>/dev/null
 rmdir "$B" "$HOME/.tx-backup" 2>/dev/null
 rm -rf "$T"
 say "pronto: abra o app (Home) para subir o desktop"

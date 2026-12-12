@@ -40,6 +40,7 @@ if ! timeout 3 pactl info >/dev/null 2>&1; then
     --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1" >>"$L/pulse.log" 2>&1
 fi
 "$HOME/.local/bin/tx-tema" gen 2>/dev/null
+"$HOME/.local/bin/tx-visual" apply 2>/dev/null   # i3-visual e picom.conf antes do i3 subir
 if ! pgrep -x i3 >/dev/null 2>&1; then
   nohup i3 -c "$HOME/.config/i3/config" >"$L/i3.log" 2>&1 &
 fi

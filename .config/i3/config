@@ -1,13 +1,14 @@
 ipc-socket /data/data/com.termux/files/home/.cache/i3-ipc.sock
 font pango:JetBrainsMono Nerd Font 11
 focus_follows_mouse no
-default_border pixel 3
-default_floating_border pixel 3
-gaps inner 4
-gaps outer 0
 
 # cores (gerado por tx-tema)
 include ~/.cache/tx/i3-cores
+include ~/.cache/tx/i3-visual   # bordas e espaços (tx-visual)
+
+# teclas de volume do X mudam o volume do Android e mostram o popup
+bindsym XF86AudioRaiseVolume exec --no-startup-id tx-ctl volstep 1
+bindsym XF86AudioLowerVolume exec --no-startup-id tx-ctl volstep -1
 
 for_window [window_type="dialog"] floating enable
 for_window [window_type="utility"] floating enable

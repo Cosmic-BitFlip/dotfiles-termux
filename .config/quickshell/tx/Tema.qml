@@ -20,6 +20,9 @@ Singleton {
   property color gold: "#f6c177"
   property color fundo: "#e0" + String(base).slice(1)
 
+  // cor de destaque escolhida em Aparência (nome -> cor)
+  function destaque(n) { return n === "pine" ? pine : n === "iris" ? iris : n === "foam" ? foam : n === "gold" ? gold : n === "love" ? love : rose }
+
   Process {
     id: leitor
     running: true

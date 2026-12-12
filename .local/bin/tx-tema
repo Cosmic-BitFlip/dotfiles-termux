@@ -3,29 +3,13 @@
 T="$HOME/.cache/tx"; D="$HOME/.config/themes"
 gerar() {
   local f="$D/$1.theme"; [ -f "$f" ] || { echo "tema $1 nao existe" >&2; return 1; }
-  . "$f"; mkdir -p "$T" "$HOME/.config/dunst/dunstrc.d"
+  . "$f"; mkdir -p "$T"
   echo "$1" > "$T/tema"
   printf '{"nome":"%s","base":"%s","mantle":"%s","overlay":"%s","muted":"%s","subtle":"%s","text":"%s","rose":"%s","pine":"%s","foam":"%s","love":"%s","iris":"%s","gold":"%s"}\n' \
     "$1" "$base" "$mantle" "$overlay" "$muted" "$subtle" "$text" "$rose" "$pine" "$foam" "$love" "$iris" "$gold" > "$T/tema.json.tmp" && mv "$T/tema.json.tmp" "$T/tema.json"
   printf 'set $base %s\nset $overlay %s\nset $muted %s\nset $subtle %s\nset $text %s\nset $rose %s\nset $pine %s\nset $love %s\n' \
     "$base" "$overlay" "$muted" "$subtle" "$text" "$rose" "$pine" "$love" > "$T/i3-cores"
   printf 'client.focused          $rose $overlay $text $pine $rose\nclient.focused_inactive $pine $base $subtle $overlay $pine\nclient.unfocused        $overlay $base $muted $overlay $overlay\nclient.urgent           $love $love $base $love $love\n' >> "$T/i3-cores"
-  cat > "$HOME/.config/dunst/dunstrc.d/10-tema.conf" <<EOF
-[global]
-    frame_color = "$rose"
-[urgency_low]
-    background = "$mantle"
-    foreground = "$subtle"
-    frame_color = "$muted"
-[urgency_normal]
-    background = "$mantle"
-    foreground = "$text"
-    frame_color = "$rose"
-[urgency_critical]
-    background = "$overlay"
-    foreground = "$text"
-    frame_color = "$love"
-EOF
   for p in "windowbackground:$base" "background:$base" "foreground:$text" "shiftforeground:$rose" "shiftbackground:$base" \
     "ABCforeground:$text" "ABCbackground:$base" "ABCshiftforeground:$rose" "ABCshiftbackground:$base" \
     "pressbackground:$iris" "pressforeground:$base" "pressshiftbackground:$love" "pressshiftforeground:$base" \
@@ -40,7 +24,6 @@ aplicar() {
     export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$HOME/.cache/tx-bus}"
     xrdb -merge "$T/Xtema"
     i3-msg -q reload
-    dunstctl reload 2>/dev/null || nohup dunst >/dev/null 2>&1 &
     if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl; sleep 0.3; nohup svkbd-mobile-intl -d >/dev/null 2>&1 & fi
   ) >/dev/null 2>&1 &
 }

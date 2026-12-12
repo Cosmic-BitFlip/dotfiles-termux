@@ -1,0 +1,83 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# tx-visual set <chave> <valor> | get <chave> | reset <prefixo>... | apply
+# Ajustes visuais em ~/.config/tx/visual (chave=valor). Chaves c_* geram o picom.conf; i3_* geram o include do i3.
+F="$HOME/.config/tx/visual"; C="$HOME/.cache/tx"; P="$HOME/.config/picom/picom.conf"; mkdir -p "$C"
+# padrões das chaves c_* e i3_* (as da barra ficam no Visual.qml)
+DEF=(c_anim=1 c_open=slide-in c_odir=up c_close=slide-out c_cdir=down c_dopen=120 c_dclose=100 c_move=0
+     c_raio=0 c_sombra=0 c_fade=0 c_inativa=100 c_dim=0 i3_borda=3 i3_gaps=4 i3_ext=0)
+
+raw(){ sed -n "s/^$1=//p" "$F" 2>/dev/null | tail -1; }
+d(){ local v e; v=$(raw "$1"); [ -n "$v" ] && { echo "$v"; return; }
+  for e in "${DEF[@]}"; do [ "${e%%=*}" = "$1" ] && echo "${e#*=}"; done; }
+put(){ mkdir -p "${F%/*}"; { grep -v "^$1=" "$F" 2>/dev/null; echo "$1=$2"; } > "$F.t" && mv "$F.t" "$F"; }
+dec(){ awk -v n="$1" -v k="$2" 'BEGIN{printf "%.3f", n/k}'; }   # dec 120 1000 -> 0.120
+bool(){ [ "$1" = 1 ] && echo true || echo false; }
+
+# ---- picom ----
+item(){  # item <gatilhos> <preset> <direção> <ms>
+  local x="{ triggers = [$1]; preset = \"$2\";"
+  case $2 in slide-*|fly-*) x="$x direction = \"$3\";";; appear|disappear) x="$x scale = 0.8;";; esac
+  echo "$x duration = $(dec "$4" 1000); }"
+}
+picom_gen(){
+  local a=() r=() o c s sh sr so in dm
+  if [ "$(d c_anim)" = 1 ]; then
+    o=$(d c_open); c=$(d c_close)
+    [ "$o" != none ] && a+=("$(item '"open","show"' "$o" "$(d c_odir)" "$(d c_dopen)")")
+    [ "$c" != none ] && a+=("$(item '"close","hide"' "$c" "$(d c_cdir)" "$(d c_dclose)")")
+    [ "$(d c_move)" = 1 ] && a+=('{ triggers = ["geometry"]; preset = "geometry-change"; duration = 0.150; }')
+  fi
+  case $(d c_sombra) in 1) sh=true; sr=8; so=0.45;; 2) sh=true; sr=18; so=0.6;; *) sh=false; sr=12; so=0.5;; esac
+  in=$(d c_inativa); dm=$(d c_dim)
+  { [ "$in" != 100 ] || [ "$dm" != 0 ]; } && r+=("{ match = \"!focused\"; opacity = $(dec "$in" 100); dim = $(dec "$dm" 100); }")
+  r+=("{ match = \"class_g = 'quickshell' || class_g = 'svkbd'\"; opacity = 1; dim = 0; shadow = false; corner-radius = 0; }")
+  mkdir -p "${P%/*}"
+  {
+    echo "# gerado por tx-visual (Configurações > Compositor); edições à mão se perdem"
+    echo 'backend = "xrender";'; echo 'vsync = false;'; echo 'use-damage = false;'   # sem isso as janelas somem no Termux:X11
+    echo "fading = $(bool "$(d c_fade)"); fade-in-step = 0.07; fade-out-step = 0.07;"
+    echo "shadow = $sh; shadow-radius = $sr; shadow-opacity = $so; shadow-offset-x = -$sr; shadow-offset-y = -$sr;"
+    echo "corner-radius = $(d c_raio);"
+    [ ${#a[@]} -gt 0 ] && (IFS=,; echo "animations = ( ${a[*]} );")
+    (IFS=,; echo "rules = ( ${r[*]} );")
+  } > "$P"
+}
+reiniciar(){ pkill -x picom; sleep 0.3; picom -b 2>"$C/picom.err"; sleep 0.8; pgrep -x picom >/dev/null; }
+
+# ---- i3 (bordas e espaços; o i3 inclui ~/.cache/tx/i3-visual) ----
+i3_gen(){ printf 'default_border pixel %s\ndefault_floating_border pixel %s\ngaps inner %s\ngaps outer %s\n' \
+  "$(d i3_borda)" "$(d i3_borda)" "$(d i3_gaps)" "$(d i3_ext)" > "$C/i3-visual"; }
+i3_vivo(){  # aplica na hora, sem recarregar o i3
+  case $1 in
+    i3_borda) i3-msg -q "[class=\"^(?!quickshell\$|svkbd\$).*\$\"] border pixel $2" ;;
+    i3_gaps) i3-msg -q "gaps inner all set $2" ;;
+    i3_ext) i3-msg -q "gaps outer all set $2" ;;
+  esac
+}
+migrar(){  # traz pos/alt/ico do antigo barra.json
+  local j="$HOME/.config/tx/barra.json" k v
+  [ -f "$F" ] || [ ! -f "$j" ] && return
+  for k in pos alt ico; do v=$(sed -n "s/.*\"$k\": *\"\?\([a-z0-9]*\).*/\1/p" "$j"); [ -n "$v" ] && put "$k" "$v"; done
+}
+
+case $1 in
+  set)
+    k=$2; v=$3
+    [[ $k =~ ^[a-z0-9_]+$ ]] && [ -n "$v" ] && [[ $v != *$'\n'* ]] || { echo "uso: tx-visual set <chave> <valor>" >&2; exit 1; }
+    old=$(raw "$k"); put "$k" "$v"
+    case $k in
+      c_*) picom_gen
+        reiniciar || {  # config recusada: volta ao valor anterior
+          echo "picom não subiu com $k=$v: $(head -c 200 "$C/picom.err")" >&2
+          if [ -n "$old" ]; then put "$k" "$old"; else sed -i "/^$k=/d" "$F"; fi
+          picom_gen; reiniciar; exit 1; } ;;
+      i3_*) i3_gen; i3_vivo "$k" "$v" ;;
+    esac ;;
+  get) d "$2" ;;
+  reset) shift; [ $# -gt 0 ] || exit 1
+    for p in "$@"; do for e in "${DEF[@]}"; do case ${e%%=*} in $p*) put "${e%%=*}" "${e#*=}";; esac; done; done
+    picom_gen; i3_gen; pgrep -x picom >/dev/null && reiniciar
+    for e in "${DEF[@]}"; do case ${e%%=*} in i3_*) i3_vivo "${e%%=*}" "${e#*=}";; esac; done ;;
+  apply) migrar; picom_gen; i3_gen ;;
+  *) echo "uso: tx-visual set <chave> <valor> | get <chave> | reset <prefixo>... | apply" ;;
+esac

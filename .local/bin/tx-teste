@@ -1,0 +1,15 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# tx-teste [pasta-do-repo]  roda a UI do repo no lugar da atual, SEM copiar nada para a home
+# tx-teste fim              encerra o teste; o boot do tx-ctl sobe a UI normal sozinho em ~3 s
+L="$HOME/.tx-home/teste.log"; mkdir -p "${L%/*}"
+[ "$1" = fim ] && { pkill -x quickshell; echo "teste encerrado: a UI normal volta em ~3 s"; exit 0; }
+[ -f "$R/.config/quickshell/tx/shell.qml" ] || { echo "não achei o repo (passe o caminho: tx-teste ~/dotfiles-termux)"; exit 1; }
+[ -f "$R/.config/quickshell/tx/shell.qml" ] || { echo "não achei a pasta do repo (passe o caminho); R=$R/quickshell/tx/shell.qml"; exit 1; }
+pkill -x quickshell; sleep 0.5
+export PATH="$R/.local/bin:$PATH" I3SOCK=${I3SOCK:-$(i3 --get-socketpath 2>/dev/null)}   # scripts do repo, não os instalados
+cd "$HOME"
+env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+  setsid -f quickshell -p "$R/.config/quickshell/tx/shell.qml" </dev/null >"$L" 2>&1
+sleep 4
+pgrep -x quickshell >/dev/null && echo "rodando (tx-teste fim para voltar)" || echo "caiu:"
+tail -25 "$L"

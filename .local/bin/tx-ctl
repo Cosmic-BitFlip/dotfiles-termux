@@ -6,7 +6,7 @@ TX_CITY=""                    # cidade do clima (vazio = pelo IP)
 TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
 
 # comandos que podem demorar rodam em segundo plano: quem chamou não espera
-case $1 in kbd|launch|torch|touchmode|dnd|wallcache)
+case $1 in kbd|launch|torch|touchmode|wallcache)
   if [ -z "$TX_BG" ]; then TX_BG=1 nohup "$0" "$@" </dev/null >/dev/null 2>&1 & exit 0; fi;;
 esac
 
@@ -31,7 +31,7 @@ weather(){
   echo "{\"t\":\"${t:-?}\",\"c\":\"${c:-sem dados}\",\"f\":\"${f:-?}\",\"w\":\"${wd:-?}\",\"h\":\"${h:-?}\",\"l\":\"${l}\"}"
 }
 toggles(){
-  echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0),\"dnd\":$([ "$(dunstctl is-paused 2>/dev/null)" = true ] && echo 1 || echo 0)}"
+  echo "{\"torch\":$([ -f \"$C/torch\" ] && echo 1 || echo 0),\"pad\":$([ -f \"$C/pad\" ] && echo 1 || echo 0)}"
 }
 
 wifi(){
@@ -44,9 +44,21 @@ wifi(){
 }
 
 # ---- ações ----
-vol(){
-  if [ -n "$1" ]; then pactl set-sink-volume @DEFAULT_SINK@ "${1%.*}%"
-  else v=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | grep -o '[0-9]\+%' | head -1 | tr -d %); echo "${v:-50}"; fi
+# volume do ANDROID (stream music) pelo txd: arquivo gravável em $PREFIX/var/android/audio/music/
+# (o txd atualiza o valor lido a cada ~60 s; o que a gente grava vale na hora). Sem o txd, usa o termux-volume.
+VA="${PREFIX:-/data/data/com.termux/files/usr}/var/android/audio/music"
+volmax(){ local m; m=$(cat "$VA/max_volume" 2>/dev/null); echo "${m:-15}"; }
+volset(){ if [ -w "$VA/volume" ]; then echo "$1" > "$VA/volume"; else timeout -s KILL 5 termux-volume music "$1" </dev/null >/dev/null 2>&1; fi; }
+vol(){  # vol [percentual]: sem argumento imprime o volume atual (0-100)
+  local m v; m=$(volmax)
+  if [ -n "$1" ]; then volset $(( ${1%.*} * m / 100 ))
+  else v=$(cat "$VA/volume" 2>/dev/null); echo $(( (${v:-0} * 100 + m / 2) / m )); fi
+}
+volstep(){  # volstep +1 | -1: teclas de volume do X (bind no i3); mostra o popup no Quickshell
+  local m v; m=$(volmax); v=$(cat "$VA/volume" 2>/dev/null); v=$(( ${v:-0} + $1 ))
+  [ "$v" -lt 0 ] && v=0; [ "$v" -gt "$m" ] && v=$m
+  volset "$v"
+  timeout 2 quickshell ipc call vol mostrar $(( (v * 100 + m / 2) / m )) >/dev/null 2>&1
 }
 bri(){
   if [ -n "$1" ]; then
@@ -63,7 +75,6 @@ touchmode(){
   if [ -f "$C/pad" ]; then rm "$C/pad"; m=$TOUCH_DIRECT; else touch "$C/pad"; m=$TOUCH_PAD; fi
   timeout 5 termux-x11-preference "touchMode:$m" >/dev/null 2>&1
 }
-dnd(){ dunstctl set-paused toggle; }
 kbd(){
   if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl
   else svkbd-mobile-intl -d >/dev/null 2>&1 & fi
@@ -135,10 +146,9 @@ bar_start(){  # barra e painéis; sem VirGL (ele derruba clientes Qt/GTK)
 }
 boot(){
   for p in $(pgrep -f "tx-ctl boot"); do [ "$p" != "$$" ] && kill "$p" 2>/dev/null; done
-  tx-tema gen 2>/dev/null; tx-barra gen 2>/dev/null; xrdb -merge ~/.Xresources 2>/dev/null; xrdb -merge "$HOME/.cache/tx/Xtema" 2>/dev/null
+  tx-tema gen 2>/dev/null; xrdb -merge ~/.Xresources 2>/dev/null; xrdb -merge "$HOME/.cache/tx/Xtema" 2>/dev/null
   if command -v hsetroot >/dev/null; then wallset; else xsetroot -solid '#191724'; fi
   pkill -x picom; picom &
-  dunstctl is-paused >/dev/null 2>&1 || dunst &
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
   timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; }
   old=
@@ -151,6 +161,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|wallcache|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|dnd|kbd) "$@";;
+  boot|wallset|wallcache|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac
