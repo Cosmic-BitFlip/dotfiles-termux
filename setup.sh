@@ -59,6 +59,11 @@ for w in wallpaper wallpaper-land; do [ -e "$R/.config/$w" ] && [ ! -e "$HOME/.c
 mkdir -p "$HOME/.config/wallpapers-h" "$HOME/.config/wallpapers-v"
 mkdir -p "$HOME/.cache/tx" "$HOME/.tx-home"
 chmod +x "$HOME/.tx-start.sh" "$HOME"/.local/bin/tx-* 2>/dev/null
+# comandos no PATH do Termux: symlinks em $PREFIX/bin (o shell não tem
+# ~/.local/bin no PATH, e o mango chama o tx-ctl por caminho absoluto)
+for f in "$HOME"/.local/bin/tx-* "$HOME/.local/bin/mango-gpu"; do
+  [ -e "$f" ] && ln -sf "$f" "$PREFIX/bin/$(basename "$f")"
+done
 # gera tema/efeitos do mango já na instalação
 TX_SESSION=wayland "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 TX_SESSION=wayland "$HOME/.local/bin/tx-visual" apply 2>/dev/null
