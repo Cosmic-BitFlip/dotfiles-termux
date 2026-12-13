@@ -1,6 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # tx-ctl: backend do desktop (o Quickshell chama isto). Uso: tx-ctl <comando>
 # Funciona no mango (Wayland, GPU) e, como alternativa, no i3/X11.
+# o compositor chama este script pelo caminho absoluto e o Quickshell (filho)
+# invoca tx-ctl/tx-tema/tx-gpu/notif-mirror pelo nome: garante o PATH aqui
+export PATH="$HOME/.local/bin:$PATH"
 export MOZ_USE_XINPUT2=1
 C="${XDG_CACHE_HOME:-$HOME/.cache}/tx"; mkdir -p "$C"
 TX_CITY=""                    # cidade do clima (vazio = pelo IP)
