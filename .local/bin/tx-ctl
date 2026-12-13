@@ -224,7 +224,12 @@ except Exception: pass' | while read -r id; do
   fi
 }
 boot(){
-  for p in $(pgrep -f "tx-ctl boot"); do [ "$p" != "$$" ] && kill "$p" 2>/dev/null; done
+  for p in $(pgrep -f "bash .*tx-ctl boot"); do
+    [ "$p" = "$$" ] && continue
+    # não mata a própria subshell do $( ): ela também tem o mesmo argv
+    [ "$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)" = "$$" ] && continue
+    kill "$p" 2>/dev/null
+  done
   # barramento de sessão: o Quickshell usa para notificações/MPRIS
   mkdir -p "$HOME/.cache"
   export DBUS_SESSION_BUS_ADDRESS="unix:path=$HOME/.cache/tx-bus"
