@@ -185,12 +185,18 @@ wallcache(){
 
 # ---- barra / sessão ----
 bar_start(){
-  pgrep -x quickshell >/dev/null && return
-  mkdir -p "$HOME/.tx-home"; cd "$HOME"
+  # a barra de cada modo tem uma linha de comando própria; se sobrou a do outro
+  # modo (troca X11 <-> Wayland), encerra antes de subir a certa
   if [ "$WL" = 1 ]; then
+    pgrep -f 'quickshell -c tx' >/dev/null && return
+    pkill -f 'shell-x11\.qml' 2>/dev/null
+    mkdir -p "$HOME/.tx-home"; cd "$HOME"
     env QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software \
       setsid -f quickshell -c tx </dev/null >"$HOME/.tx-home/qs.log" 2>&1
   else
+    pgrep -f 'shell-x11\.qml' >/dev/null && return
+    pkill -f 'quickshell -c tx' 2>/dev/null
+    mkdir -p "$HOME/.tx-home"; cd "$HOME"
     export I3SOCK=${I3SOCK:-$(i3 --get-socketpath 2>/dev/null)}
     env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
       setsid -f quickshell -p "$HOME/.config/quickshell/tx/shell-x11.qml" </dev/null >"$HOME/.tx-home/qs.log" 2>&1
