@@ -1,4 +1,5 @@
 # executado com "." ao apertar Home: sobe X e i3. O i3 chama "tx-ctl boot" pro resto.
+# (No modo Wayland/mango este script NÃO roda: use "tx-wayland" no terminal.)
 export DISPLAY=:0
 export XDG_RUNTIME_DIR="${TMPDIR:-$PREFIX/tmp}"
 export PATH="$HOME/.local/bin:$PATH"

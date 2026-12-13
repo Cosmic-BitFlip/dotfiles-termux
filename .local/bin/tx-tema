@@ -1,5 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# tx-tema gen [familia/variante] | set <familia/variante> | list   (temas em ~/.config/themes/<familia>/<variante>.theme)
+# tx-tema gen [familia/variante] | set <familia/variante> | list
+# (temas em ~/.config/themes/<familia>/<variante>.theme)
+# Gera:
+#   ~/.cache/tx/tema.json, i3-cores, Xtema   (Quickshell / X11)
+#   ~/.cache/tx/mango-cores.conf             (mango, Wayland)
 T="$HOME/.cache/tx"; D="$HOME/.config/themes"
 gerar() {
   local f="$D/$1.theme"; [ -f "$f" ] || { echo "tema $1 nao existe" >&2; return 1; }
@@ -17,15 +21,49 @@ gerar() {
     "overlaybackground:$mantle" "overlayforeground:$foam" "overlayshiftbackground:$mantle" "overlayshiftforeground:$foam"; do
     printf 'svkbd.%s: %s\n' "${p%%:*}" "${p#*:}"
   done > "$T/Xtema"
+  # ---- mango (Wayland): cores 0xRRGGBBAA ----
+  hex(){ printf '0x%sff' "$(echo "$1" | tr -d '#')"; }
+  {
+    echo "# gerado por tx-tema ($1); edições à mão se perdem"
+    echo "root_color=$(hex "$base")"
+    echo "border_color=$(hex "$overlay")"
+    echo "focus_color=$(hex "$rose")"
+    echo "urgent_color=$(hex "$love")"
+    echo "maximized_screen_color=$(hex "$foam")"
+    echo "scratchpad_color=$(hex "$iris")"
+    echo "global_color=$(hex "$iris")"
+    echo "overlay_color=$(hex "$pine")"
+    echo "drop_color=0x${foam#\#}55"
+    echo "split_color=$(hex "$love")"
+    echo "dim_focused_color=0x00000000"
+    echo "dim_unfocused_color=0x00000055"
+    echo "shadows_color=0x000000aa"
+  } > "$T/mango-cores.conf"
 }
+
+# descobre o socket do mango (dentro da sessão já vem em MANGO_INSTANCE_SIGNATURE)
+sig(){ [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ] && { echo "$MANGO_INSTANCE_SIGNATURE"; return; }
+  ls "${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"/mango-*.sock 2>/dev/null | head -1; }
+# TX_SESSION=wayland gera os arquivos do mango mesmo sem o compositor no ar;
+# recarregar o compositor só faz sentido quando o socket existe.
+wayland(){ [ "${TX_SESSION:-}" = wayland ] || { [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "$(sig)" ]; }; }
+
 aplicar() {
   gerar "$1" || return 1
-  (
-    export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$HOME/.cache/tx-bus}"
-    xrdb -merge "$T/Xtema"
-    i3-msg -q reload
-    if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl; sleep 0.3; nohup svkbd-mobile-intl -d >/dev/null 2>&1 & fi
-  ) >/dev/null 2>&1 &
+  if wayland; then
+    # recarrega as cores no compositor e avisa o Quickshell
+    ( s=$(sig); [ -n "$s" ] || exit 0
+      export MANGO_INSTANCE_SIGNATURE="$s"
+      timeout 5 mmsg dispatch reload_config >/dev/null 2>&1
+      timeout 2 quickshell ipc -c tx call panel tema >/dev/null 2>&1 ) &
+  else
+    (
+      export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$HOME/.cache/tx-bus}"
+      xrdb -merge "$T/Xtema"
+      i3-msg -q reload
+      if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl; sleep 0.3; nohup svkbd-mobile-intl -d >/dev/null 2>&1 & fi
+    ) >/dev/null 2>&1 &
+  fi
 }
 lista() {
 python3 - "$D" "$T" <<'PY'

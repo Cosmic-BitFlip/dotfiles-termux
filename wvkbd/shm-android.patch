@@ -1,0 +1,66 @@
+diff --git a/shm_open.c b/shm_open.c
+index 5fce946..70d6775 100644
+--- a/shm_open.c
++++ b/shm_open.c
+@@ -1,10 +1,18 @@
+-#define _POSIX_C_SOURCE 200112L
++#define _GNU_SOURCE
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <sys/mman.h>
+-#include <time.h>
++#include <sys/syscall.h>
+ #include <unistd.h>
+ 
++#if defined(__ANDROID__) || defined(SYS_memfd_create)
++static int
++create_shm_file(void)
++{
++    int fd = (int)syscall(SYS_memfd_create, "wl_shm", MFD_CLOEXEC);
++    return fd;
++}
++#else
+ static void
+ randname(char *buf)
+ {
+@@ -17,7 +25,6 @@ randname(char *buf)
+         r >>= 5;
+     }
+ }
+-
+ static int
+ create_shm_file(void)
+ {
+@@ -28,27 +35,19 @@ create_shm_file(void)
+         randname(name + sizeof(name) - 7);
+         --retries;
+         fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+-        if (fd >= 0) {
+-            shm_unlink(name);
+-            return fd;
+-        }
++        if (fd >= 0) { shm_unlink(name); return fd; }
+     } while (retries > 0 && errno == EEXIST);
+     return -1;
+ }
++#endif
+ 
+ int
+ allocate_shm_file(size_t size)
+ {
+     int fd = create_shm_file();
+     int ret;
+-    if (fd < 0)
+-        return -1;
+-    do {
+-        ret = ftruncate(fd, size);
+-    } while (ret < 0 && errno == EINTR);
+-    if (ret < 0) {
+-        close(fd);
+-        return -1;
++    if (fd < 0) return -1;
++    do { ret = ftruncate(fd, size); } while (ret < 0 && errno == EINTR);
++    if (ret < 0) { close(fd); return -1; }
+-    }
+     return fd;
+ }

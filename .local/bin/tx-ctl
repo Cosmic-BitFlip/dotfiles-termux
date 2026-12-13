@@ -1,9 +1,23 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # tx-ctl: backend do desktop (o Quickshell chama isto). Uso: tx-ctl <comando>
+# Funciona no mango (Wayland, GPU) e, como alternativa, no i3/X11.
 export MOZ_USE_XINPUT2=1
 C="${XDG_CACHE_HOME:-$HOME/.cache}/tx"; mkdir -p "$C"
 TX_CITY=""                    # cidade do clima (vazio = pelo IP)
 TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
+RUNDIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
+
+# ---- detecta a sessão (mango/Wayland ou X11/i3) ----
+sig(){ [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ] && { echo "$MANGO_INSTANCE_SIGNATURE"; return; }
+  ls "$RUNDIR"/mango-*.sock 2>/dev/null | head -1; }
+WL=0
+if [ "${TX_SESSION:-}" = wayland ] || { [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "$(sig)" ]; }; then WL=1; fi
+if [ "$WL" = 1 ]; then
+  export XDG_RUNTIME_DIR="$RUNDIR"
+  S=$(sig); [ -n "$S" ] && export MANGO_INSTANCE_SIGNATURE="$S"
+  export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland SDL_VIDEODRIVER=wayland
+  export QT_QPA_PLATFORM=wayland ELECTRON_OZONE_PLATFORM_HINT=auto
+fi
 
 # comandos que podem demorar rodam em segundo plano: quem chamou não espera
 case $1 in kbd|launch|torch|touchmode|wallcache)
@@ -31,9 +45,8 @@ weather(){
   echo "{\"t\":\"${t:-?}\",\"c\":\"${c:-sem dados}\",\"f\":\"${f:-?}\",\"w\":\"${wd:-?}\",\"h\":\"${h:-?}\",\"l\":\"${l}\"}"
 }
 toggles(){
-  echo "{\"torch\":$([ -f \"$C/torch\" ] && echo 1 || echo 0),\"pad\":$([ -f \"$C/pad\" ] && echo 1 || echo 0)}"
+  echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0)}"
 }
-
 wifi(){
   j=$(timeout -s KILL 8 termux-wifi-connectioninfo </dev/null 2>/dev/null | tr -d '\n' | sed 's/": */":/g')
   if [ -n "$j" ]; then echo "$j" > "$C/wifi"; else j=$(cat "$C/wifi" 2>/dev/null); fi
@@ -44,8 +57,6 @@ wifi(){
 }
 
 # ---- ações ----
-# volume do ANDROID (stream music) pelo txd: arquivo gravável em $PREFIX/var/android/audio/music/
-# (o txd atualiza o valor lido a cada ~60 s; o que a gente grava vale na hora). Sem o txd, usa o termux-volume.
 VA="${PREFIX:-/data/data/com.termux/files/usr}/var/android/audio/music"
 volmax(){ local m; m=$(cat "$VA/max_volume" 2>/dev/null); echo "${m:-15}"; }
 volset(){ if [ -w "$VA/volume" ]; then echo "$1" > "$VA/volume"; else timeout -s KILL 5 termux-volume music "$1" </dev/null >/dev/null 2>&1; fi; }
@@ -54,11 +65,15 @@ vol(){  # vol [percentual]: sem argumento imprime o volume atual (0-100)
   if [ -n "$1" ]; then volset $(( ${1%.*} * m / 100 ))
   else v=$(cat "$VA/volume" 2>/dev/null); echo $(( (${v:-0} * 100 + m / 2) / m )); fi
 }
-volstep(){  # volstep +1 | -1: teclas de volume do X (bind no i3); mostra o popup no Quickshell
-  local m v; m=$(volmax); v=$(cat "$VA/volume" 2>/dev/null); v=$(( ${v:-0} + $1 ))
+volstep(){  # volstep +1 | -1: teclas de volume; mostra o popup no Quickshell
+  local m v p; m=$(volmax); v=$(cat "$VA/volume" 2>/dev/null); v=$(( ${v:-0} + $1 ))
   [ "$v" -lt 0 ] && v=0; [ "$v" -gt "$m" ] && v=$m
-  volset "$v"
-  timeout 2 quickshell ipc call vol mostrar $(( (v * 100 + m / 2) / m )) >/dev/null 2>&1
+  volset "$v"; p=$(( (v * 100 + m / 2) / m ))
+  if [ "$WL" = 1 ]; then
+    timeout 2 quickshell ipc -c tx call vol mostrar "$p" >/dev/null 2>&1
+  else
+    timeout 2 quickshell ipc -p "$HOME/.config/quickshell/tx/shell-x11.qml" call vol mostrar "$p" >/dev/null 2>&1
+  fi
 }
 bri(){
   if [ -n "$1" ]; then
@@ -72,15 +87,21 @@ torch(){
   else touch "$C/torch"; timeout -s KILL 3 termux-torch on; fi
 }
 touchmode(){
+  if [ "$WL" = 1 ]; then exit 0; fi      # no Wayland o toque é do app
   if [ -f "$C/pad" ]; then rm "$C/pad"; m=$TOUCH_DIRECT; else touch "$C/pad"; m=$TOUCH_PAD; fi
   timeout 5 termux-x11-preference "touchMode:$m" >/dev/null 2>&1
 }
 kbd(){
-  if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl
-  else svkbd-mobile-intl -d >/dev/null 2>&1 & fi
+  if [ "$WL" = 1 ]; then
+    if pgrep -x wvkbd-mobintl >/dev/null; then pkill -USR2 -x wvkbd-mobintl
+    else setsid -f wvkbd-mobintl --hidden >/dev/null 2>&1; sleep 0.4; pkill -USR2 -x wvkbd-mobintl; fi
+  else
+    if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl
+    else svkbd-mobile-intl -d >/dev/null 2>&1 & fi
+  fi
 }
 
-# ---- apps: cache nome<TAB>comando<TAB>ícone (lido pelo menu do Quickshell) ----
+# ---- apps ----
 apps(){
   if [ ! -f "$C/apps.all" ] || find "$PREFIX/share/applications" "$HOME/.local/share/applications" -newer "$C/apps.all" -print -quit 2>/dev/null | grep -q .; then
     awk -v P="$PREFIX/share/icons/Papirus-Dark/48x48/apps" '
@@ -96,7 +117,7 @@ apps(){
       END{fl()}' "$PREFIX"/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop 2>/dev/null | sort -fu > "$C/apps.all.$$" && mv "$C/apps.all.$$" "$C/apps.all"
   fi
 }
-launch(){  # tx-ctl launch "Nome" "comando": abre o app e sobe ele nos recentes
+launch(){
   n=$1; e=$(printf %s "$2" | sed 's/ *%[a-zA-Z]//g')
   { printf '%s\n' "$n"; cat "$C/recent" 2>/dev/null; } | awk '!s[$0]++' | head -30 > "$C/recent.t" && mv "$C/recent.t" "$C/recent"
   case $e in
@@ -105,10 +126,24 @@ launch(){  # tx-ctl launch "Nome" "comando": abre o app e sobe ele nos recentes
   esac
 }
 
-# ---- sessão ----
-# wallpaper: a escolha fica em ~/.config/tx/wall-v e wall-h (o setup.sh não mexe);
-# sem escolha, usa os padrões ~/.config/wallpaper e wallpaper-land.
-# Cada imagem é reduzida uma vez para o tamanho da tela (cache) e a troca vira instantânea.
+# ---- tela ----
+screen(){  # imprime "<larg> <alt>" do monitor principal
+  if [ "$WL" = 1 ]; then
+    timeout 4 mmsg get all-monitors 2>/dev/null | python3 -c '
+import sys,json
+try:
+    m=json.load(sys.stdin)["monitors"]
+    a=[x for x in m if x.get("active")] or m
+    print(a[0]["width"], a[0]["height"])
+except Exception:
+    print("0 0")'
+  else
+    xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'
+  fi
+}
+tema_base(){ sed -n 's/.*"base":"\(#[0-9a-fA-F]*\)".*/\1/p' "$C/tema.json" 2>/dev/null | head -1; }
+
+# ---- wallpaper ----
 wallimg(){  # wallimg <arquivo> <larg> <alt> -> imprime o caminho a usar
   local f=$1 c im
   c="$C/wall/$(printf %s "$f$(stat -c %Y "$f")" | cksum | cut -d' ' -f1)-$2x$3.jpg"
@@ -122,45 +157,98 @@ wallimg(){  # wallimg <arquivo> <larg> <alt> -> imprime o caminho a usar
 }
 wallset(){
   local g f W H
-  g=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'); set -- $g; W=${1:-0}; H=${2:-0}
+  g=$(screen); set -- $g; W=${1:-0}; H=${2:-0}
   if [ "$W" -gt "$H" ]; then f=$(cat "$HOME/.config/tx/wall-h" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper-land"
   else f=$(cat "$HOME/.config/tx/wall-v" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper"; fi
+  if [ "$WL" = 1 ]; then
+    pkill -x swaybg 2>/dev/null
+    if [ -f "$f" ]; then
+      [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
+      setsid -f swaybg -i "$f" -m fill >/dev/null 2>&1
+    else
+      setsid -f swaybg -c "$(tema_base || echo '#191724')" >/dev/null 2>&1
+    fi
+    return
+  fi
   if [ -f "$f" ]; then
     [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
     hsetroot -cover "$f"
   else hsetroot -solid '#191724'; fi
 }
-wallcache(){  # pré-gera o cache das pastas (o Quickshell chama ao abrir o picker)
+wallcache(){
   local g a b f
-  g=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'); set -- $g
+  g=$(screen); set -- $g
   [ "${1:-0}" -gt 0 ] || return; a=$(( $1 > $2 ? $1 : $2 )); b=$(( $1 > $2 ? $2 : $1 ))
   for f in "$HOME"/.config/wallpapers-v/*.{jpg,jpeg,png}; do [ -f "$f" ] && wallimg "$f" "$b" "$a" >/dev/null; done
   for f in "$HOME"/.config/wallpapers-h/*.{jpg,jpeg,png}; do [ -f "$f" ] && wallimg "$f" "$a" "$b" >/dev/null; done
 }
-bar_start(){  # barra e painéis; sem VirGL (ele derruba clientes Qt/GTK)
+
+# ---- barra / sessão ----
+bar_start(){
   pgrep -x quickshell >/dev/null && return
-  export I3SOCK=${I3SOCK:-$(i3 --get-socketpath 2>/dev/null)}
   mkdir -p "$HOME/.tx-home"; cd "$HOME"
-  env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
-    setsid -f quickshell -c tx </dev/null >"$HOME/.tx-home/qs.log" 2>&1
+  if [ "$WL" = 1 ]; then
+    env QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software \
+      setsid -f quickshell -c tx </dev/null >"$HOME/.tx-home/qs.log" 2>&1
+  else
+    export I3SOCK=${I3SOCK:-$(i3 --get-socketpath 2>/dev/null)}
+    env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+      setsid -f quickshell -p "$HOME/.config/quickshell/tx/shell-x11.qml" </dev/null >"$HOME/.tx-home/qs.log" 2>&1
+  fi
+}
+reload_mango(){
+  [ "$WL" = 1 ] && [ -n "$(sig)" ] || return 0
+  MANGO_INSTANCE_SIGNATURE="$(sig)" timeout 5 mmsg dispatch reload_config >/dev/null 2>&1
+}
+closeall(){
+  if [ "$WL" = 1 ]; then
+    MANGO_INSTANCE_SIGNATURE="$(sig)" timeout 5 mmsg get all-clients 2>/dev/null | python3 -c '
+import sys,json
+try:
+    for c in json.load(sys.stdin).get("clients",[]):
+        print(c["id"])
+except Exception: pass' | while read -r id; do
+      [ -n "$id" ] && MANGO_INSTANCE_SIGNATURE="$(sig)" timeout 3 mmsg dispatch killclient client,"$id" >/dev/null 2>&1
+    done
+  else
+    i3-msg -q '[class="^(?!quickshell$|svkbd$).*$"] kill' 2>/dev/null
+  fi
 }
 boot(){
   for p in $(pgrep -f "tx-ctl boot"); do [ "$p" != "$$" ] && kill "$p" 2>/dev/null; done
-  tx-tema gen 2>/dev/null; xrdb -merge ~/.Xresources 2>/dev/null; xrdb -merge "$HOME/.cache/tx/Xtema" 2>/dev/null
-  if command -v hsetroot >/dev/null; then wallset; else xsetroot -solid '#191724'; fi
-  pkill -x picom; picom &
+  tx-tema gen 2>/dev/null
+  timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1" 2>/dev/null; }
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
-  timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; }
-  old=
-  while sleep 3; do
-    bar_start
-    r=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]* x [0-9]*\).*/\1/p')
-    [ -n "$old" ] && [ "$r" != "$old" ] && wallset
-    old=$r
-  done
+  if [ "$WL" = 1 ]; then
+    tx-visual apply 2>/dev/null
+    reload_mango
+    wallset
+    old=$(screen)
+    while sleep 3; do
+      # o compositor morreu (ou foi reiniciado): sai e deixa o próximo mango
+      # rodar o exec_once de novo, em vez de tentar subir a barra sem display
+      pgrep -f "${PREFIX:-/data/data/com.termux/files/usr}/lib/mango-termux/mango" >/dev/null 2>&1 || exit 0
+      bar_start
+      pgrep -x swaybg >/dev/null || wallset
+      r=$(screen)
+      [ -n "$old" ] && [ "$r" != "$old" ] && wallset
+      old=$r
+    done
+  else
+    xrdb -merge ~/.Xresources 2>/dev/null; xrdb -merge "$C/Xtema" 2>/dev/null
+    if command -v hsetroot >/dev/null; then wallset; else xsetroot -solid '#191724'; fi
+    pkill -x picom; picom &
+    old=
+    while sleep 3; do
+      bar_start
+      r=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]* x [0-9]*\).*/\1/p')
+      [ -n "$old" ] && [ "$r" != "$old" ] && wallset
+      old=$r
+    done
+  fi
 }
 
 case $1 in
-  boot|wallset|wallcache|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd) "$@";;
+  boot|wallset|wallcache|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|closeall|reload) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac
