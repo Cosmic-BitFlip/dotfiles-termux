@@ -91,47 +91,19 @@ void wlr_pointer_init(void *p, const void *impl, const char *name) {
  * instante) ou o escondem (cursor some fora do painel do quickshell). Aqui o cursor do
  * compositor e SEMPRE o xcursor do tema (left_ptr), no tamanho de cursor_size.
  * Desligar: TX_COMPOSITOR_CURSOR=1 (comportamento normal). */
-/* O cursor e desenhado por software no frame do compositor; sem dano na saida o frame nao
- * e refeito e a seta so aparece onde algo anima (painel). Pedimos um frame a cada mudanca. */
-static void *out_main, *cur_mgr;
-void wlr_output_init(void *o, void *backend, const void *impl, void *loop, const void *state) {
-    void (*f)(void *, void *, const void *, void *, const void *) = sym("wlr_output_init");
-    f(o, backend, impl, loop, state);
-    if (!out_main) out_main = o;
-}
-static void *scene_out;
-void *wlr_scene_output_create(void *scene, void *output) {
-    void *(*f)(void *, void *) = sym("wlr_scene_output_create");
-    void *r = f(scene, output);
-    if (!scene_out) scene_out = r;
-    return r;
-}
-static void kick(void) {
-    void (*f)(void *) = sym("wlr_output_schedule_frame");
-    void (*sp)(void *, int, int) = sym("wlr_scene_output_set_position");
-    static int n; static struct timespec last;
-    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
-    long ms = (t.tv_sec - last.tv_sec) * 1000 + (t.tv_nsec - last.tv_nsec) / 1000000;
-    if (dbg && (n++ % 40) == 0) fprintf(stderr, "txshim: kick #%d out=%p scene=%p mgr=%p\n", n, out_main, scene_out, cur_mgr);
-    /* o mango so repinta a regiao com dano e o dano do cursor por software nao chega;
-     * mover a saida 1px e voltar danifica a saida inteira (limitado a ~60/s) */
-    if (sp && scene_out && ms >= 16 && getenv("TX_DAMAGE") != NULL) {
-        last = t; sp(scene_out, 1, 0); sp(scene_out, 0, 0);
-    }
-    if (f && out_main && getenv("TX_DAMAGE")) f(out_main);
-}
+static void *cur_mgr;
 static int cur_in;
 static int cur_fixed(void *cur) {
-    void (*u)(void *) = sym("wlr_cursor_unset_image");
-    if (getenv("TX_COMPOSITOR_CURSOR") || cur_in || !cur || !u) return 0;
-    cur_in = 1; u(cur); cur_in = 0;
+    void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
+    if (getenv("TX_COMPOSITOR_CURSOR") || cur_in || !cur_mgr || !cur || !f) return 0;
+    cur_in = 1; f(cur, cur_mgr, "left_ptr"); cur_in = 0;
     return 1;
 }
 void wlr_cursor_set_xcursor(void *cur, void *mgr, const char *name) {
     void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
     if (mgr) cur_mgr = mgr;
-    if (cur_fixed(cur)) return;
-    int was = cur_in; cur_in = 1; f(cur, mgr, name); cur_in = was;
+    if (!cur_in && !getenv("TX_COMPOSITOR_CURSOR")) name = "left_ptr";
+    f(cur, mgr, name);
 }
 void wlr_cursor_set_surface(void *cur, void *surf, int32_t hx, int32_t hy) {
     void (*f)(void *, void *, int32_t, int32_t) = sym("wlr_cursor_set_surface");
@@ -183,7 +155,6 @@ static int move_to(double x, double y) {
     struct { void *pointer; uint32_t time_msec; double x, y; } ev = {ptr, now(), x / bw, y / bh};
     emit(ptr + 144, &ev);  /* events.motion_absolute */
     emit(ptr + 192, ptr);  /* events.frame */
-    kick();
     return 1;
 }
 
