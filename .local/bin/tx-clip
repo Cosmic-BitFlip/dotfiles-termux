@@ -1,14 +1,73 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# tx-clip in (app -> Wayland, via stdin) | out (chamado pelo wl-paste) | watch
-C="$HOME/.cache/tx"; mkdir -p "$C"
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$PREFIX/tmp}"
+# tx-clip in (stdin: app -> Wayland) | out (chamado pelo wl-paste --watch) | watch | env | diag
+# Descobre sozinho o socket vivo do compositor e usa um diretorio proprio e gravavel
+# (wl-copy faz mkdtemp em XDG_RUNTIME_DIR). Log: ~/.cache/tx/clip.log
+P="${PREFIX:-/data/data/com.termux/files/usr}"
+C="$HOME/.cache/tx"; RD="$C/run"
+mkdir -p "$RD" 2>/dev/null; chmod 700 "$RD" 2>/dev/null
+[ -f "$C/clip.log" ] && [ "$(stat -c %s "$C/clip.log" 2>/dev/null || echo 0)" -gt 100000 ] && tail -n 100 "$C/clip.log" > "$C/clip.log.t" && mv "$C/clip.log.t" "$C/clip.log"
+log(){ echo "$(date +%T) $*" >> "$C/clip.log"; }
+
+live(){ python3 - "$1" <<'PY' 2>/dev/null
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(0.5)
+try: s.connect(sys.argv[1])
+except OSError: sys.exit(1)
+PY
+}
+
+# imprime o caminho absoluto do 1o socket wayland que aceita conexao
+find_sock(){
+  local dirs=() d n f hint
+  hint=$(grep -oE "wayland-[0-9]+" "$HOME/.tx-home/wayland.log" 2>/dev/null | tail -1)
+  for d in "${XDG_RUNTIME_DIR:-}" "$P/tmp" "${TMPDIR:-}" "$P/var/run" "/data/local/tmp"; do
+    [ -d "$d" ] && dirs+=("$d")
+  done
+  for d in "${dirs[@]}"; do
+    [ -n "$hint" ] && [ -S "$d/$hint" ] && live "$d/$hint" && { echo "$d/$hint"; return 0; }
+  done
+  for d in "${dirs[@]}"; do
+    for f in $(ls -t "$d" 2>/dev/null | grep -E '^wayland-[0-9]+$'); do
+      [ -S "$d/$f" ] && live "$d/$f" && { echo "$d/$f"; return 0; }
+    done
+  done
+  return 1
+}
+
+setup_env(){  # tenta ate ~3s (o compositor pode estar subindo)
+  local s i
+  for i in 1 2 3 4 5 6; do
+    s=$(find_sock) && break; s=; sleep 0.5
+  done
+  [ -n "$s" ] || { log "sem socket wayland vivo (XDG=${XDG_RUNTIME_DIR:-} ls=$(ls "$P/tmp" 2>/dev/null | grep -c wayland))"; return 1; }
+  export WAYLAND_DISPLAY="$s" XDG_RUNTIME_DIR="$RD" TMPDIR="$RD"
+}
+
 new(){ cat > "$C/clip.$$"; if [ ! -s "$C/clip.$$" ] || cmp -s "$C/clip.$$" "$C/clip.last"; then rm -f "$C/clip.$$"; return 1; fi; mv "$C/clip.$$" "$C/clip.last"; chmod 600 "$C/clip.last"; }
+
 case ${1:-} in
-  in) # o app ja evita repeticao: sempre copia (o wl-copy anterior pode ter morrido com o mango)
+  in)  # o app ja evita repeticao: sempre copia
     cat > "$C/clip.last"; chmod 600 "$C/clip.last"
-    s=$(ls -t "$XDG_RUNTIME_DIR" | grep -m1 -E '^wayland-[0-9]+$'); export WAYLAND_DISPLAY=${s:-wayland-0}
-    wl-copy < "$C/clip.last" >/dev/null 2>>"$C/clip.log"
-    echo "tx-clip in: $WAYLAND_DISPLAY rc=$?" >> "$C/clip.log" ;;
+    setup_env || { echo "tx-clip in: sem compositor" >> "$C/clip.log"; exit 1; }
+    timeout 5 wl-copy < "$C/clip.last" >/dev/null 2>>"$C/clip.log"; rc=$?
+    log "in: $WAYLAND_DISPLAY rc=$rc" ; exit $rc ;;
   out) new && timeout 8 termux-clipboard-set < "$C/clip.last" >/dev/null 2>&1 ;;
-  watch) exec wl-paste -n -t text --watch "$0" out ;;
+  watch)
+    [ -f "$C/watch.pid" ] && o=$(cat "$C/watch.pid") && [ "$o" != "$$" ] && kill "$o" 2>/dev/null
+    echo $$ > "$C/watch.pid"
+    while :; do
+      if setup_env; then
+        log "watch: $WAYLAND_DISPLAY"
+        wl-paste -n -t text --watch "$0" out 2>>"$C/clip.log"
+        log "watch: wl-paste saiu rc=$?"
+      fi
+      sleep 2
+    done ;;
+  env)  setup_env && echo "export WAYLAND_DISPLAY='$WAYLAND_DISPLAY' XDG_RUNTIME_DIR='$RD' TMPDIR='$RD'" ;;
+  diag)
+    echo "run dir: $(ls -ld "$RD")"; echo "tmp: $(ls -ld "$P/tmp")"; ls -la "$P/tmp" | grep -i wayland
+    for f in "$P"/tmp/wayland-*; do [ -S "$f" ] && { live "$f" && echo "vivo: $f" || echo "morto: $f"; }; done
+    setup_env && { echo "usando $WAYLAND_DISPLAY"; printf diag | timeout 5 wl-copy; echo "wl-copy rc=$?"; echo "wl-paste: $(timeout 5 wl-paste -n 2>&1)"; }
+    tail -n 8 "$C/clip.log" ;;
+  *) echo "uso: tx-clip in|out|watch|env|diag" >&2; exit 2 ;;
 esac
