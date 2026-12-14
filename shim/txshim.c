@@ -99,10 +99,25 @@ void wlr_output_init(void *o, void *backend, const void *impl, void *loop, const
     f(o, backend, impl, loop, state);
     if (!out_main) out_main = o;
 }
+static void *scene_out;
+void *wlr_scene_output_create(void *scene, void *output) {
+    void *(*f)(void *, void *) = sym("wlr_scene_output_create");
+    void *r = f(scene, output);
+    if (!scene_out) scene_out = r;
+    return r;
+}
 static void kick(void) {
     void (*f)(void *) = sym("wlr_output_schedule_frame");
-    static int n;
-    if (dbg && (n++ % 40) == 0) fprintf(stderr, "txshim: kick #%d out=%p f=%p mgr=%p\n", n, out_main, (void *)f, cur_mgr);
+    void (*sp)(void *, int, int) = sym("wlr_scene_output_set_position");
+    static int n; static struct timespec last;
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    long ms = (t.tv_sec - last.tv_sec) * 1000 + (t.tv_nsec - last.tv_nsec) / 1000000;
+    if (dbg && (n++ % 40) == 0) fprintf(stderr, "txshim: kick #%d out=%p scene=%p mgr=%p\n", n, out_main, scene_out, cur_mgr);
+    /* o mango so repinta a regiao com dano e o dano do cursor por software nao chega;
+     * mover a saida 1px e voltar danifica a saida inteira (limitado a ~60/s) */
+    if (sp && scene_out && ms >= 16 && getenv("TX_NO_DAMAGE") == NULL) {
+        last = t; sp(scene_out, 1, 0); sp(scene_out, 0, 0);
+    }
     if (f && out_main) f(out_main);
 }
 static int cur_in;
