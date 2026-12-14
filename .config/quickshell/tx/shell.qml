@@ -294,7 +294,7 @@ PanelWindow {
     id: fundo
     WlrLayershell.namespace: "tx-fundo"
     WlrLayershell.layer: WlrLayer.Background
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
     anchors { top: true; bottom: true; left: true; right: true }
     exclusiveZone: 0
     focusable: false
