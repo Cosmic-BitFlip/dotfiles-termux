@@ -101,8 +101,9 @@ try: t = json.load(open(sys.argv[1]))
 except Exception: t = {}
 g = lambda k, d: t.get(k, d).lstrip("#")
 pairs = [
-  ("--bg", g("base", "#1a1b26")), ("--fg", g("overlay", "#292e42")),
-  ("--fg-sp", g("mantle", "#16161e")), ("--press", g("iris", "#bb9af7")),
+  # copia do svkbd: tecla e fundo iguais (base), sem cartao/borda
+  ("--bg", g("base", "#1a1b26")), ("--fg", g("base", "#1a1b26")),
+  ("--fg-sp", g("base", "#1a1b26")), ("--press", g("iris", "#bb9af7")),
   ("--press-sp", g("love", "#f7768e")), ("--swipe", g("pine", "#9d7cd8")),
   ("--text", g("text", "#c0caf5")), ("--text-sp", g("rose", "#7aa2f7")),
   ("--text-press", g("base", "#1a1b26")), ("--text-press-sp", g("base", "#1a1b26")),
@@ -112,32 +113,41 @@ for k, v in pairs: print(k); print(v)
 PY
 }
 
-kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 1/3 da tela) e com o tema
-  local w h min max hp hl fs
+kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o tema
+  local w h min max hp hl
   g=$(screen); set -- $g; w=${1:-720}; h=${2:-1640}
   if [ "$w" -gt "$h" ]; then min=$h; max=$w; else min=$w; max=$h; fi
   hp=$((max * 36 / 100)); hl=$((min * 36 / 100))
   [ "$hp" -lt 320 ] && hp=320; [ "$hp" -gt 760 ] && hp=760
   [ "$hl" -lt 220 ] && hl=220; [ "$hl" -gt 480 ] && hl=480
-  if [ "$w" -gt "$h" ]; then fs=22; else fs=$((hp / 20)); [ "$fs" -lt 22 ] && fs=22; fi
   local -a cor=(); mapfile -t cor < <(kbd_args)
   pkill -x wvkbd-mobintl 2>/dev/null
+  # fonte/cantos/cores do svkbd; --no-popup evita o popup que o mango nao configura
   setsid -f wvkbd-mobintl -H "$hp" -L "$hl" \
-    --fn "JetBrainsMono Nerd Font $fs" --corner-radius 22 -R 10 --bg-alpha 242 "${cor[@]}" \
+    --fn "DejaVu Sans Bold 22px" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup "${cor[@]}" \
     </dev/null >/dev/null 2>&1
   touch "$C/kbd"
+}
+
+kbdshow(){  # mostra sem alternar (usado ao abrir a busca do wallhaven)
+  [ "$WL" = 1 ] || return 0
+  if pgrep -x wvkbd-mobintl >/dev/null; then
+    pkill -USR2 -x wvkbd-mobintl 2>/dev/null; touch "$C/kbd"
+  else
+    kbd_start
+  fi
+}
+
+kbdhide(){  # esconde sem matar (abre instantaneo depois)
+  [ "$WL" = 1 ] || return 0
+  pkill -USR1 -x wvkbd-mobintl 2>/dev/null; rm -f "$C/kbd"
 }
 
 kbd(){
   if [ "$WL" = 1 ]; then
     if pgrep -x wvkbd-mobintl >/dev/null; then
       # reaproveita o processo: abrir/fechar fica instantâneo
-      if [ -f "$C/kbd" ]; then
-        pkill -USR1 -x wvkbd-mobintl; rm -f "$C/kbd"   # USR1 = esconde
-      else
-        pkill -USR2 -x wvkbd-mobintl                   # USR2 = mostra
-        touch "$C/kbd"
-      fi
+      if [ -f "$C/kbd" ]; then kbdhide; else kbdshow; fi
     else
       rm -f "$C/kbd"
       kbd_start
@@ -388,6 +398,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdreload|closeall|reload) "$@";;
+  boot|wallset|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

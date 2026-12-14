@@ -30,6 +30,8 @@ PanelWindow {
   // ------------------------------------------
 
   property bool   aberto: false
+  // fechar o painel tambem fecha a busca (e esconde o teclado virtual)
+  onAbertoChanged: if (!aberto && cfg.busca) cfg.busca = false
   property bool   appsAberto: false
   property int    pgFerr: 0     // ordem das páginas do painel: mude aqui e a ordem dos blocos no SwipeView
   property int    pgClima: 1
@@ -621,6 +623,8 @@ PanelWindow {
       property string sub: ""      // "" = menu | tiling | wall | sessao | tema | barra | aparencia | comp
       property string armado: ""   // botão perigoso esperando o segundo toque
       property bool   busca: false // painel de busca do wallhaven
+      // a busca precisa de teclado: abre ao entrar, esconde ao sair
+      onBuscaChanged: Quickshell.execDetached(["tx-ctl", busca ? "kbdshow" : "kbdhide"])
       property var    achados: []
       property string status: ""
       property string buscaDica: ""
@@ -823,12 +827,15 @@ PanelWindow {
         }
       }
       Pagina { visible: cfg.sub === "wall"
-        Row { spacing: 8; width: parent.width - 4
-          Txt { text: "\uf10b  retrato"; color: bar.cSub; font.pixelSize: 16; anchors.verticalCenter: parent.verticalCenter }
-          Item { width: parent.width - 260; height: 1 }
-          Txt { text: "buscar no wallhaven"; color: bar.cMudo; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
-          Icone { glifo: "\uf002"; largura: 54; alto: 42; tamanho: 18; fundo: bar.cCartao
-            onToque: { cfg.busca = true; Qt.callLater(function () { campoBusca.forceActiveFocus() }) } }
+        Item { width: parent.width; height: 42
+          Txt { text: "\uf10b  retrato"; color: bar.cSub; font.pixelSize: 16
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
+          Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Txt { text: "buscar no wallhaven"; color: bar.cMudo; font.pixelSize: 13
+              anchors.verticalCenter: parent.verticalCenter }
+            Icone { glifo: "\uf002"; largura: 54; alto: 42; tamanho: 18; fundo: bar.cCartao
+              anchors.verticalCenter: parent.verticalCenter
+              onToque: { cfg.busca = true; Qt.callLater(function () { campoBusca.forceActiveFocus() }) } } }
         }
         Tira { width: parent.width; pasta: "wallpapers-v"; destino: "v" }
         Txt { text: "\uf108  paisagem"; color: bar.cSub; font.pixelSize: 16 }

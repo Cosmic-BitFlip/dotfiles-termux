@@ -1,0 +1,211 @@
+diff --git a/config.mobintl.h b/config.mobintl.h
+index fd6591a..a3a992e 100644
+--- a/config.mobintl.h
++++ b/config.mobintl.h
+@@ -42,8 +42,8 @@ static enum layout_id layers[] = {
+ 
+ /* layers is an ordered list of layouts, used to cycle through */
+ static enum layout_id landscape_layers[] = {
+-  Landscape, // First layout is the default layout on startup
+-  LandscapeSpecial,
++  Full, // mesma copia do svkbd deitado: 5 fileiras
++  Special,
+   NumLayouts // signals the last item, may not be omitted
+ };
+ 
+diff --git a/keyboard.c b/keyboard.c
+index ea3be7e..4ddd775 100644
+--- a/keyboard.c
++++ b/keyboard.c
+@@ -737,7 +737,8 @@ kbd_resize(struct kbd *kb, struct layout *layouts, uint8_t layoutcount)
+             layoutcount);
+ 
+     drwsurf_resize(kb->surf, kb->w, kb->h, kb->scale);
+-    drwsurf_resize(kb->popup_surf, kb->w, kb->h * 2, kb->scale);
++    if (kb->popup_surf->surf)
++        drwsurf_resize(kb->popup_surf, kb->w, kb->h * 2, kb->scale);
+     for (int i = 0; i < layoutcount; i++) {
+         if (kb->debug) {
+             if (layouts[i].name)
+diff --git a/layout.mobintl.h b/layout.mobintl.h
+index d42c19f..98f2c09 100644
+--- a/layout.mobintl.h
++++ b/layout.mobintl.h
+@@ -174,17 +174,6 @@ static struct layout layouts[NumLayouts] = {
+  */
+ static struct key keys_full[] = {
+   {"Esc", "Esc", 1.0, Code, KEY_ESC, .scheme = 1},
+-  {"Ctr", "Ctr", 1.0, Mod, Ctrl, .scheme = 1},
+-  {"↑", "↑", 1.0, Code, KEY_UP, .scheme = 1},
+-  {"↓", "↓", 1.0, Code, KEY_DOWN, .scheme = 1},
+-  {"←", "←", 1.0, Code, KEY_LEFT, .scheme = 1},
+-  {"→", "→", 1.0, Code, KEY_RIGHT, .scheme = 1},
+-  {"'", "\"", 1.0, Code, KEY_APOSTROPHE, &layouts[ComposeBracket] },
+-  {"-", "_", 1.0, Code, KEY_MINUS, &layouts[ComposeMath] },
+-  {"/", ">", 1.0, Code, KEY_SLASH,  &layouts[ComposePunctuation] },
+-  {"Tab", "Ins", 1.0, Code, KEY_TAB, .shift_code = KEY_INSERT, .scheme = 1},
+-  {"", "", 0.0, EndRow},
+-
+   {"1", "!", 1.0, Code, KEY_1},
+   {"2", "@", 1.0, Code, KEY_2},
+   {"3", "#", 1.0, Code, KEY_3},
+@@ -193,54 +182,58 @@ static struct key keys_full[] = {
+   {"6", "^", 1.0, Code, KEY_6},
+   {"7", "&", 1.0, Code, KEY_7},
+   {"8", "*", 1.0, Code, KEY_8},
+-  {"9", "(", 1.0, Code, KEY_9, &layouts[ComposeBracket]},
+-  {"0", ")", 1.0, Code, KEY_0, &layouts[ComposeBracket]},
+-  {"", "", 0.0, EndRow},
+-
+-  {"q", "Q", 1.0, Code, KEY_Q, &layouts[Emoji]},
+-  {"w", "W", 1.0, Code, KEY_W, &layouts[ComposeW]},
+-  {"e", "E", 1.0, Code, KEY_E, &layouts[ComposeE]},
+-  {"r", "R", 1.0, Code, KEY_R, &layouts[ComposeR]},
+-  {"t", "T", 1.0, Code, KEY_T, &layouts[ComposeT]},
+-  {"y", "Y", 1.0, Code, KEY_Y, &layouts[ComposeY]},
+-  {"u", "U", 1.0, Code, KEY_U, &layouts[ComposeU]},
+-  {"i", "I", 1.0, Code, KEY_I, &layouts[ComposeI]},
+-  {"o", "O", 1.0, Code, KEY_O, &layouts[ComposeO]},
+-  {"p", "P", 1.0, Code, KEY_P, &layouts[ComposeP]},
++  {"9", "(", 1.0, Code, KEY_9},
++  {"0", ")", 1.0, Code, KEY_0},
++  {"-", "_", 1.0, Code, KEY_MINUS},
+   {"", "", 0.0, EndRow},
+ 
+-  {"", "", 0.5, Pad},
+-  {"a", "A", 1.0, Code, KEY_A, &layouts[ComposeA]},
+-  {"s", "S", 1.0, Code, KEY_S, &layouts[ComposeS]},
+-  {"d", "D", 1.0, Code, KEY_D, &layouts[ComposeD]},
+-  {"f", "F", 1.0, Code, KEY_F, &layouts[ComposeF]},
+-  {"g", "G", 1.0, Code, KEY_G, &layouts[ComposeG]},
+-  {"h", "H", 1.0, Code, KEY_H, &layouts[ComposeH]},
+-  {"j", "J", 1.0, Code, KEY_J, &layouts[ComposeJ]},
+-  {"k", "K", 1.0, Code, KEY_K, &layouts[ComposeK]},
+-  {"l", "L", 1.0, Code, KEY_L, &layouts[ComposeL]},
+-  {"", "", 0.5, Pad},
++  {"↹", "↹", 0.75, Code, KEY_TAB, .scheme = 1},
++  {"q", "Q", 1.0, Code, KEY_Q},
++  {"w", "W", 1.0, Code, KEY_W},
++  {"e", "E", 1.0, Code, KEY_E},
++  {"r", "R", 1.0, Code, KEY_R},
++  {"t", "T", 1.0, Code, KEY_T},
++  {"y", "Y", 1.0, Code, KEY_Y},
++  {"u", "U", 1.0, Code, KEY_U},
++  {"i", "I", 1.0, Code, KEY_I},
++  {"o", "O", 1.0, Code, KEY_O},
++  {"p", "P", 1.0, Code, KEY_P},
++  {"/", "?", 0.75, Code, KEY_SLASH},
++  {"", "", 0.0, EndRow},
++
++  {"^", "^", 1.0, Mod, Ctrl, .scheme = 1},
++  {"a", "A", 1.0, Code, KEY_A},
++  {"s", "S", 1.0, Code, KEY_S},
++  {"d", "D", 1.0, Code, KEY_D},
++  {"f", "F", 1.0, Code, KEY_F},
++  {"g", "G", 1.0, Code, KEY_G},
++  {"h", "H", 1.0, Code, KEY_H},
++  {"j", "J", 1.0, Code, KEY_J},
++  {"k", "K", 1.0, Code, KEY_K},
++  {"l", "L", 1.0, Code, KEY_L},
++  {";", ":", 1.0, Code, KEY_SEMICOLON},
++  {"'", "\"", 1.0, Code, KEY_APOSTROPHE},
+   {"", "", 0.0, EndRow},
+ 
+-  {"⇧", "⇫", 1.5, Mod, Shift, .scheme = 1},
+-  {"z", "Z", 1.0, Code, KEY_Z, &layouts[ComposeZ]},
+-  {"x", "X", 1.0, Code, KEY_X, &layouts[ComposeX]},
+-  {"c", "C", 1.0, Code, KEY_C, &layouts[ComposeC]},
+-  {"v", "V", 1.0, Code, KEY_V, &layouts[ComposeV]},
+-  {"b", "B", 1.0, Code, KEY_B, &layouts[ComposeB]},
+-  {"n", "N", 1.0, Code, KEY_N, &layouts[ComposeN]},
+-  {"m", "M", 1.0, Code, KEY_M, &layouts[ComposeM]},
+-  {"⌫", "⌫", 1.5, Code, KEY_BACKSPACE, .scheme = 1},
++  {"⇧", "⇧", 1.5, Mod, Shift, .scheme = 1},
++  {"z", "Z", 1.0, Code, KEY_Z},
++  {"x", "X", 1.0, Code, KEY_X},
++  {"c", "C", 1.0, Code, KEY_C},
++  {"v", "V", 1.0, Code, KEY_V},
++  {"b", "B", 1.0, Code, KEY_B},
++  {"n", "N", 1.0, Code, KEY_N},
++  {"m", "M", 1.0, Code, KEY_M},
++  {",", "<", 1.0, Code, KEY_COMMA},
++  {".", ">", 1.0, Code, KEY_DOT},
++  {"⌫", "⌫", 1.0, Code, KEY_BACKSPACE, .scheme = 1},
+   {"", "", 0.0, EndRow},
+ 
+-  {"⌨͕", "⌨͔", 1.5, NextLayer, .scheme = 1},
+-  {"Cmp", "Cmp", 1.0, Compose, .scheme = 1},
+-  {",", "'", 1.0, Code, KEY_COMMA, &layouts[ComposeMath]},
+-  {"", "Tab", 4.0, Code, KEY_SPACE},
+-  {".", "?", 1.0, Code, KEY_DOT, &layouts[ComposePunctuation]},
+-  {"Enter", "Enter", 1.5, Code, KEY_ENTER, .scheme = 1},
+-
+-  /* end of layout */
++  {"?123", "?123", 1.0, NextLayer, .scheme = 1},
++  {"Alt", "Alt", 1.0, Mod, Alt, .scheme = 1},
++  {"", "", 4.0, Code, KEY_SPACE},
++  {"↓", "↓", 1.0, Code, KEY_DOWN, .scheme = 1},
++  {"↑", "↑", 1.0, Code, KEY_UP, .scheme = 1},
++  {"↲ Enter", "↲ Enter", 2.0, Code, KEY_ENTER, .scheme = 1},
+   {"", "", 0.0, Last},
+ };
+ 
+diff --git a/main.c b/main.c
+index 221fecc..fc4192e 100644
+--- a/main.c
++++ b/main.c
+@@ -632,28 +632,36 @@ layer_surface_configure(void *data, struct zwlr_layer_surface_v1 *surface,
+         wl_surface_set_buffer_scale(draw_surf.surf, keyboard.scale);
+     }
+ 
+-    popup_draw_surf.surf = wl_compositor_create_surface(compositor);
+-
+-    xdg_positioner_set_size(popup_xdg_positioner, w, h * 2);
+-    xdg_positioner_set_anchor_rect(popup_xdg_positioner, 0, -h, w, h * 2);
+-
+-    wl_surface_set_input_region(popup_draw_surf.surf, empty_region);
+-    popup_xdg_surface = xdg_wm_base_get_xdg_surface(wm_base, popup_draw_surf.surf);
+-    popup_xdg_surface_configured = false;
+-    xdg_surface_add_listener(popup_xdg_surface, &xdg_popup_surface_listener, NULL);
+-    popup_xdg_popup = xdg_surface_get_popup(popup_xdg_surface, NULL, popup_xdg_positioner);
+-    xdg_popup_add_listener(popup_xdg_popup, &xdg_popup_listener, NULL);
+-    zwlr_layer_surface_v1_get_popup(layer_surface, popup_xdg_popup);
++    /* O popup so serve para a previa da tecla. Sem ele (--no-popup) nao
++     * criamos surface nenhuma: o mango nao configura popups de layer
++     * surface e o wvkbd original ficava com todo o toque/ponteiro morrendo
++     * no guard de popup_xdg_surface_configured. */
++    if (keyboard.show_popup) {
++        popup_draw_surf.surf = wl_compositor_create_surface(compositor);
++
++        xdg_positioner_set_size(popup_xdg_positioner, w, h * 2);
++        xdg_positioner_set_anchor_rect(popup_xdg_positioner, 0, -h, w, h * 2);
++
++        wl_surface_set_input_region(popup_draw_surf.surf, empty_region);
++        popup_xdg_surface = xdg_wm_base_get_xdg_surface(wm_base, popup_draw_surf.surf);
++        popup_xdg_surface_configured = false;
++        xdg_surface_add_listener(popup_xdg_surface, &xdg_popup_surface_listener, NULL);
++        popup_xdg_popup = xdg_surface_get_popup(popup_xdg_surface, NULL, popup_xdg_positioner);
++        xdg_popup_add_listener(popup_xdg_popup, &xdg_popup_listener, NULL);
++        zwlr_layer_surface_v1_get_popup(layer_surface, popup_xdg_popup);
++
++        if (wfs_mgr && viewporter) {
++            popup_draw_surf_viewport = wp_viewporter_get_viewport(viewporter, popup_draw_surf.surf);
++            wp_viewport_set_destination(popup_draw_surf_viewport, keyboard.w, keyboard.h * 2);
++        } else {
++            wl_surface_set_buffer_scale(popup_draw_surf.surf, keyboard.scale);
++        }
+ 
+-    if (wfs_mgr && viewporter) {
+-        popup_draw_surf_viewport = wp_viewporter_get_viewport(viewporter, popup_draw_surf.surf);
+-        wp_viewport_set_destination(popup_draw_surf_viewport, keyboard.w, keyboard.h * 2);
++        wl_surface_commit(popup_draw_surf.surf);
+     } else {
+-        wl_surface_set_buffer_scale(popup_draw_surf.surf, keyboard.scale);
++        popup_xdg_surface_configured = true;
+     }
+ 
+-    wl_surface_commit(popup_draw_surf.surf);
+-
+     zwlr_layer_surface_v1_ack_configure(surface, serial);
+ 
+     kbd_resize(&keyboard, layouts, NumLayouts);

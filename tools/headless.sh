@@ -31,7 +31,7 @@ start)
   "$0" stop >/dev/null 2>&1
   mkdir -p "$T"; rm -f "$T"/shot-*.ppm
   mkhost
-  : > "$T/mango.conf"
+  printf 'touch_enable=1\n' > "$T/mango.conf"
   "$HOSTBIN" "$W" "$H" > "$T/host.log" 2>&1 &
   echo $! > "$T/host.pid"
   sleep 0.5
