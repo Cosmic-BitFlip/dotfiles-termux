@@ -27,6 +27,7 @@ PanelWindow {
   property color  cFoam: Tema.foam
   property color  cLove: Tema.love
   property string mmsg: (Quickshell.env("PREFIX") || "/data/data/com.termux/files/usr") + "/bin/mmsg"
+  property string ctl: (Quickshell.env("HOME") || "/data/data/com.termux/files/home") + "/.local/bin/tx-ctl"
   // ------------------------------------------
 
   property bool   aberto: false
@@ -67,15 +68,18 @@ PanelWindow {
     if (s === "CHARGING") return "\uf0e7"
     return p > 87 ? "\uf240" : p > 62 ? "\uf241" : p > 37 ? "\uf242" : p > 12 ? "\uf243" : "\uf244"
   }
-  // lê "mmsg get all-tags" e guarda as tags ativas/ocupadas
+  // lê "tx-ctl tags" (mmsg) e guarda as tags ativas/ocupadas
   function lerTags(t) {
     try {
       var j = JSON.parse(t)
-      var tags = (j.all_tags && j.all_tags.length) ? j.all_tags[0].tags : []
+      var lista = j.all_tags || j.tags || []
+      var tags = []
+      if (lista.length && lista[0].tags) tags = lista[0].tags
+      else if (lista.length && lista[0].index !== undefined) tags = lista
       var a = [], o = []
       for (var i = 0; i < tags.length; i++) {
-        if (tags[i].is_active) a.push(tags[i].index)
-        if (tags[i].client_count > 0) o.push(tags[i].index)
+        if (tags[i].is_active || tags[i].active) a.push(tags[i].index)
+        if ((tags[i].client_count || tags[i].clients || 0) > 0) o.push(tags[i].index)
       }
       bar.tagsAtivos = a; bar.tagsOcupados = o
     } catch (e) { }
@@ -93,7 +97,11 @@ PanelWindow {
     if (k === "pos" || k === "alt") Quickshell.execDetached(["sh", "-c", "sleep 0.4; pkill -x quickshell"])
   }
   function hora() { return Qt.formatTime(agora, Visual.relogio === "12h" ? "h:mm AP" : Visual.relogio === "seg" ? "HH:mm:ss" : "HH:mm") }
-  function irTag(n) { Quickshell.execDetached([bar.mmsg, "dispatch", "view," + n + ",0"]) }
+  function irTag(n) {
+    bar.tagsAtivos = [n]
+    Quickshell.execDetached([bar.ctl, "view", String(n)])
+    atualizaTag.restart()
+  }
   function aplicarWallpaper(arquivo, destino) {
     Quickshell.execDetached(["sh", "-c", 'mkdir -p "$HOME/.config/tx" && echo "$1" > "$HOME/.config/tx/wall-$2" && tx-ctl wallset "$1"', "sh", arquivo, destino])
   }
@@ -213,7 +221,8 @@ PanelWindow {
 
   // ---------- dados (só consulta o que está visível) ----------
   Timer { interval: Visual.relogio === "seg" ? 1000 : 10000; running: true; repeat: true; onTriggered: bar.agora = new Date() }
-  Dados { id: dTags;  comando: [bar.mmsg, "get", "all-tags"]; cada: 800; function onRecebeu(t) { bar.lerTags(t) } }
+  Dados { id: dTags;  comando: [bar.ctl, "tags"]; cada: 800; function onRecebeu(t) { bar.lerTags(t) } }
+  Timer { id: atualizaTag; interval: 250; repeat: false; onTriggered: dTags.atualizar() }
   Dados { id: dBat;   comando: ["tx-ctl", "bat"];     cada: 60000 }
   Dados { id: dClima; comando: ["tx-ctl", "weather"]; cada: 1200000 }
   Dados { id: dSis;   comando: ["tx-ctl", "sys"];     cada: 5000; ativo: bar.aberto }
@@ -537,23 +546,23 @@ PanelWindow {
             model: [ { g: "\uf0db", c: "tile" }, { g: "\uf0c9", c: "scroller" },
                      { g: "\uf00a", c: "grid" }, { g: "\uf2d0", c: "monocle" } ]
             Icone { required property var modelData; glifo: modelData.g; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
-              onToque: Quickshell.execDetached([bar.mmsg, "dispatch", "setlayout," + modelData.c]) }
+              onToque: Quickshell.execDetached([bar.ctl, "dispatch", "setlayout," + modelData.c]) }
           }
           Icone { glifo: "\uf2d2"; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
-            onToque: Quickshell.execDetached([bar.mmsg, "dispatch", "togglefloating"]) }
+            onToque: Quickshell.execDetached([bar.ctl, "dispatch", "togglefloating"]) }
           Icone { glifo: "\uf065"; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
-            onToque: Quickshell.execDetached([bar.mmsg, "dispatch", "togglefullscreen"]) }
+            onToque: Quickshell.execDetached([bar.ctl, "dispatch", "togglefullscreen"]) }
         }
         Row { spacing: 8
           Txt { text: "\uf061  enviar para"; color: bar.cSub; width: 190; anchors.verticalCenter: parent.verticalCenter }
           Repeater {
             model: 4
             Icone { required property int index; glifo: String(index + 1); largura: 110; alto: 64; tamanho: 26; fundo: bar.cCartao
-              onToque: Quickshell.execDetached([bar.mmsg, "dispatch", "tagsilent," + (index + 1) + ",0"]) }
+              onToque: Quickshell.execDetached([bar.ctl, "dispatch", "tagsilent," + (index + 1) + ",0"]) }
           }
         }
         Icone { glifo: "\uf00d  fechar janela"; largura: 676; alto: 64; tamanho: 22; cor: bar.cLove; fundo: Qt.alpha(bar.cLove, 0.2)
-          onToque: { Quickshell.execDetached([bar.mmsg, "dispatch", "killclient"]); bar.aberto = false } }
+          onToque: { Quickshell.execDetached([bar.ctl, "dispatch", "killclient"]); bar.aberto = false } }
       }
     }
 
@@ -817,7 +826,7 @@ PanelWindow {
             model: [ { t: "\uf0db  lado a lado", c: "tile" }, { t: "\uf0c9  rolagem", c: "scroller" },
                      { t: "\uf00a  grade", c: "grid" }, { t: "\uf2d0  uma janela", c: "monocle" } ]
             Icone { required property var modelData; glifo: modelData.t; largura: 333; alto: 64; tamanho: 22; fundo: bar.cCartao
-              onToque: Quickshell.execDetached([bar.mmsg, "dispatch", "setlayout," + modelData.c]) }
+              onToque: Quickshell.execDetached([bar.ctl, "dispatch", "setlayout," + modelData.c]) }
           }
         }
         Txt { text: "espaço entre janelas"; color: bar.cSub; font.pixelSize: 16 }
@@ -905,9 +914,9 @@ PanelWindow {
         Icone { glifo: "\uf021  reiniciar barras"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { bar.aberto = false; Quickshell.execDetached(["pkill", "-x", "quickshell"]) } }
         Icone { glifo: "\uf2db  GPU: AHB (Mali)"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
-          onToque: { Quickshell.execDetached([bar.mmsg, "dispatch", "reload_config"]) } }
+          onToque: { Quickshell.execDetached([bar.ctl, "dispatch", "reload_config"]) } }
         Icone { glifo: "\uf021  recarregar compositor"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
-          onToque: { bar.aberto = false; Quickshell.execDetached([bar.mmsg, "dispatch", "reload_config"]) } }
+          onToque: { bar.aberto = false; Quickshell.execDetached([bar.ctl, "dispatch", "reload_config"]) } }
         Icone { glifo: cfg.armado === "tudo" ? "\uf071  toque de novo" : "\uf01e  reiniciar tudo"; largura: 333; alto: 72; tamanho: 22
           cor: bar.cLove; fundo: cfg.armado === "tudo" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "tudo") { cfg.armado = ""; bar.aberto = false

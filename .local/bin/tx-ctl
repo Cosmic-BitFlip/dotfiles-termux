@@ -11,8 +11,15 @@ TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
 RUNDIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
 
 # ---- detecta a sessão (mango/Wayland ou X11/i3) ----
-sig(){ [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ] && { echo "$MANGO_INSTANCE_SIGNATURE"; return; }
-  ls "$RUNDIR"/mango-*.sock 2>/dev/null | head -1; }
+sig(){ # prefere o env, mas se o socket sumiu (sessao reiniciada) descobre outro
+  if [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ] && [ -S "${MANGO_INSTANCE_SIGNATURE:-}" ]; then echo "$MANGO_INSTANCE_SIGNATURE"; return; fi
+  local d
+  for d in "$RUNDIR" "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" "$PREFIX/tmp"; do
+    [ -n "$d" ] || continue
+    ls "$d"/mango-*.sock 2>/dev/null | head -1 && return
+  done
+  return 1
+}
 WL=0
 if [ "${TX_SESSION:-}" = wayland ] || { [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "$(sig)" ]; }; then WL=1; fi
 if [ "$WL" = 1 ]; then
@@ -323,6 +330,24 @@ walldl(){  # walldl <url> <id> [larg] [alt] -> baixa e guarda em wallpapers-v/h
 }
 
 # ---- barra / sessão ----
+tags(){
+  local s; s=$(sig)
+  [ -n "$s" ] || { echo '{}'; return; }
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 4 mmsg get all-tags 2>/dev/null || echo '{}'
+}
+view(){
+  local s n; s=$(sig)
+  [ -n "$s" ] || return 0
+  n=$1; [ "$n" = "view" ] && n=$2
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 3 mmsg dispatch view,"$n",0 >/dev/null 2>&1
+}
+dispatch(){
+  local s; s=$(sig)
+  [ -n "$s" ] || return 0
+  [ "$1" = "dispatch" ] && shift
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 3 mmsg dispatch "$@" >/dev/null 2>&1
+}
+
 bar_start(){
   # a barra de cada modo tem uma linha de comando própria; se sobrou a do outro
   # modo (troca X11 <-> Wayland), encerra antes de subir a certa
@@ -405,6 +430,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload) "$@";;
+  boot|wallset|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac
