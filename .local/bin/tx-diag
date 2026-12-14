@@ -2,6 +2,15 @@
 # coleta diagnostico (cursor + menu de tiling) e copia para a area de transferencia
 P="${PREFIX:-/data/data/com.termux/files/usr}"
 S=$(ls "$P"/tmp/mango-*.sock 2>/dev/null | head -1)
+if [ "${1:-}" = cursor ]; then   # tx-diag cursor: mexa o dedo no modo trackpad durante 10 s
+  {
+  echo "== mango importa (scene/cursor)"; strings -a "$P/lib/mango-termux/mango" | grep -E '^wlr_(scene_output|output_cursor|cursor_|output_commit|output_state)' | sort -u
+  echo "== cursorpos (1/s, mexa o dedo na tela vazia)"
+  for i in $(seq 1 10); do echo "$i: $(MANGO_INSTANCE_SIGNATURE=$S timeout 2 mmsg get cursorpos 2>&1 | tr -d '\n')"; sleep 1; done
+  echo "== txshim"; grep -E 'txshim: (kick|cursor)' ~/.tx-home/wayland.log | tail -5
+  } 2>&1 | tee "${TMPDIR:-$P/tmp}/tx-diag.txt"
+  termux-clipboard-set < "${TMPDIR:-$P/tmp}/tx-diag.txt"; exit 0
+fi
 {
 echo "== mango/shim"; pgrep -af lib/mango-termux/mango | head -2
 tr '\0' '\n' < /proc/$(pgrep -f lib/mango-termux/mango | head -1)/environ 2>/dev/null | grep -E 'LD_PRELOAD|XCURSOR|WLR_|MANGO'
