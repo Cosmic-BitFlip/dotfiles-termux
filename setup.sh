@@ -138,7 +138,7 @@ if ! command -v wl-copy >/dev/null || ! command -v wtype >/dev/null; then
     "$(pkg-config --modversion wayland-client)" \
     -Dlibraries=false -Dtests=false -Ddocumentation=false -Ddtd_validation=false || echo "AVISO: sem wayland-scanner"
 fi
-command -v wl-copy >/dev/null || build_src wl-clipboard https://github.com/bugaevc/wl-clipboard.git v2.2.1 || echo "AVISO: wl-clipboard falhou"
+command -v wl-copy >/dev/null || build_src wl-clipboard https://github.com/bugaevc/wl-clipboard.git v2.2.1 || install -m755 "$T/wl-clipboard/build/src/wl-copy" "$T/wl-clipboard/build/src/wl-paste" "$PREFIX/bin/" || echo "AVISO: wl-clipboard falhou"
 command -v wtype >/dev/null || build_src wtype https://github.com/atx/wtype.git v0.4 || echo "AVISO: wtype falhou"
 
 say "tx-home: libtxshim, ponte de toque"
