@@ -37,11 +37,18 @@ if [ ${#FAILED[@]} -gt 0 ]; then
 fi
 
 say "quickshell x Qt"
+# decisao: tenta versao nova do quickshell; se continuar divergente, fixa os pacotes
+# (apt-mark hold) e registra em ~/.tx-home/qt.diverge. Funciona, mas o ideal e recompilar.
+mkdir -p "$HOME/.tx-home"
 pkg upgrade -y quickshell >/dev/null 2>&1 || true
-if quickshell --version 2>&1 | grep -qiE 'built against|mismatch'; then
-  # sem versao nova: segura o Qt para a diferenca nao aumentar (desfazer: apt-mark unhold)
-  dpkg-query -W -f='${Package}\n' 'qt6-*' quickshell 2>/dev/null | xargs -r apt-mark hold
-  echo "AVISO: quickshell foi compilado com outro Qt 6; Qt e quickshell fixados (apt-mark hold)"
+QSV=$(dpkg-query -W -f='${Version}' quickshell 2>/dev/null)
+QTV=$(dpkg-query -W -f='${Version}' qt6-qtbase 2>/dev/null)
+if grep -qiE 'built against' "$HOME/.tx-home/qs.log" 2>/dev/null; then
+  echo "quickshell $QSV / qt6-qtbase $QTV: $(grep -iE 'built against' "$HOME/.tx-home/qs.log" | tail -1)" > "$HOME/.tx-home/qt.diverge"
+  dpkg-query -W -f='${Package}\n' 'qt6-*' quickshell 2>/dev/null | xargs -r apt-mark hold >/dev/null 2>&1
+  echo "AVISO: quickshell compilado com outro Qt 6 (veja ~/.tx-home/qt.diverge); pacotes Qt fixados"
+else
+  rm -f "$HOME/.tx-home/qt.diverge"
 fi
 
 say "fonte JetBrainsMono Nerd Font"
