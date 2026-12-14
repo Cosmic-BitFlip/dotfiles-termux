@@ -87,28 +87,38 @@ void wlr_pointer_init(void *p, const void *impl, const char *name) {
 }
 
 /* ---- cursor ----
- * O app Android ja desenha a seta (tamanho em dp, sempre visivel). O cursor do compositor
- * (xcursor escalado pela escala da saida) aparecia gigante por um instante e sumia.
- * Aqui ele nunca e definido. Para manter o do compositor: TX_COMPOSITOR_CURSOR=1. */
-static void cursor_off(void *cur) {
-    void (*f)(void *) = sym("wlr_cursor_unset_image");
-    if (f && cur) f(cur);
-    if (dbg) fprintf(stderr, "txshim: cursor do compositor suprimido\n");
+ * Clientes (Qt, foot...) definem o cursor por superficie, em tamanho proprio (gigante por um
+ * instante) ou o escondem (cursor some fora do painel do quickshell). Aqui o cursor do
+ * compositor e SEMPRE o xcursor do tema (left_ptr), no tamanho de cursor_size.
+ * Desligar: TX_COMPOSITOR_CURSOR=1 (comportamento normal). */
+static void *cur_mgr;
+static int cur_in;
+static int cur_fixed(void *cur) {
+    void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
+    if (getenv("TX_COMPOSITOR_CURSOR") || cur_in || !cur_mgr || !cur || !f) return 0;
+    cur_in = 1; f(cur, cur_mgr, "left_ptr"); cur_in = 0;
+    return 1;
 }
 void wlr_cursor_set_xcursor(void *cur, void *mgr, const char *name) {
     void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
-    if (getenv("TX_COMPOSITOR_CURSOR")) { f(cur, mgr, name); return; }
-    cursor_off(cur);
+    if (mgr) cur_mgr = mgr;
+    if (!cur_in && !getenv("TX_COMPOSITOR_CURSOR")) name = "left_ptr";
+    f(cur, mgr, name);
 }
 void wlr_cursor_set_surface(void *cur, void *surf, int32_t hx, int32_t hy) {
     void (*f)(void *, void *, int32_t, int32_t) = sym("wlr_cursor_set_surface");
-    if (getenv("TX_COMPOSITOR_CURSOR")) { f(cur, surf, hx, hy); return; }
-    cursor_off(cur);
+    if (cur_fixed(cur)) return;
+    f(cur, surf, hx, hy);
 }
 void wlr_cursor_set_buffer(void *cur, void *buf, int32_t hx, int32_t hy, float scale) {
     void (*f)(void *, void *, int32_t, int32_t, float) = sym("wlr_cursor_set_buffer");
-    if (getenv("TX_COMPOSITOR_CURSOR")) { f(cur, buf, hx, hy, scale); return; }
-    cursor_off(cur);
+    if (cur_fixed(cur)) return;
+    f(cur, buf, hx, hy, scale);
+}
+void wlr_cursor_unset_image(void *cur) {
+    void (*f)(void *) = sym("wlr_cursor_unset_image");
+    if (cur_fixed(cur)) return;
+    f(cur);
 }
 
 void wlr_seat_pointer_notify_enter(void *s, void *surface, double sx, double sy) {
