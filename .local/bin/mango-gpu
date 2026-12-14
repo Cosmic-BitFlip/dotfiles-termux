@@ -5,7 +5,7 @@
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
 export WLR_BACKENDS=txwl MANGO_TERMUX_RENDERER=ahb WLR_LIBINPUT_NO_DEVICES=1
 export XDG_SESSION_TYPE=wayland
-export XCURSOR_THEME=tx-cursor XCURSOR_SIZE=32 XCURSOR_PATH="$HOME/.local/share/icons:$PREFIX/share/icons"
+export XCURSOR_THEME=tx-cursor XCURSOR_SIZE=24 XCURSOR_PATH="$HOME/.local/share/icons:$PREFIX/share/icons"
 unset LD_LIBRARY_PATH LD_PRELOAD DISPLAY
 # libtxshim: toque real, scroll e teclas de volume (desligar: touch ~/.config/tx/noshim)
 mkdir -p "$PREFIX/var/run/tx-home"; rm -f "$PREFIX/var/run/tx-home/shim.ok" "$PREFIX/var/run/tx-home/direct.fail"

@@ -86,6 +86,31 @@ void wlr_pointer_init(void *p, const void *impl, const char *name) {
     if (!ptr || (name && !strcmp(name, "txwl-pointer"))) ptr = p;
 }
 
+/* ---- cursor ----
+ * O app Android ja desenha a seta (tamanho em dp, sempre visivel). O cursor do compositor
+ * (xcursor escalado pela escala da saida) aparecia gigante por um instante e sumia.
+ * Aqui ele nunca e definido. Para manter o do compositor: TX_COMPOSITOR_CURSOR=1. */
+static void cursor_off(void *cur) {
+    void (*f)(void *) = sym("wlr_cursor_unset_image");
+    if (f && cur) f(cur);
+    if (dbg) fprintf(stderr, "txshim: cursor do compositor suprimido\n");
+}
+void wlr_cursor_set_xcursor(void *cur, void *mgr, const char *name) {
+    void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
+    if (getenv("TX_COMPOSITOR_CURSOR")) { f(cur, mgr, name); return; }
+    cursor_off(cur);
+}
+void wlr_cursor_set_surface(void *cur, void *surf, int32_t hx, int32_t hy) {
+    void (*f)(void *, void *, int32_t, int32_t) = sym("wlr_cursor_set_surface");
+    if (getenv("TX_COMPOSITOR_CURSOR")) { f(cur, surf, hx, hy); return; }
+    cursor_off(cur);
+}
+void wlr_cursor_set_buffer(void *cur, void *buf, int32_t hx, int32_t hy, float scale) {
+    void (*f)(void *, void *, int32_t, int32_t, float) = sym("wlr_cursor_set_buffer");
+    if (getenv("TX_COMPOSITOR_CURSOR")) { f(cur, buf, hx, hy, scale); return; }
+    cursor_off(cur);
+}
+
 void wlr_seat_pointer_notify_enter(void *s, void *surface, double sx, double sy) {
     void (*f)(void *, void *, double, double) = sym("wlr_seat_pointer_notify_enter");
     foc = surface; fsx = sx; fsy = sy;
