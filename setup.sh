@@ -36,6 +36,14 @@ if [ ${#FAILED[@]} -gt 0 ]; then
   for f in "${FAILED[@]}"; do echo "  - $f"; done
 fi
 
+say "quickshell x Qt"
+pkg upgrade -y quickshell >/dev/null 2>&1 || true
+if quickshell --version 2>&1 | grep -qiE 'built against|mismatch'; then
+  # sem versao nova: segura o Qt para a diferenca nao aumentar (desfazer: apt-mark unhold)
+  dpkg-query -W -f='${Package}\n' 'qt6-*' quickshell 2>/dev/null | xargs -r apt-mark hold
+  echo "AVISO: quickshell foi compilado com outro Qt 6; Qt e quickshell fixados (apt-mark hold)"
+fi
+
 say "fonte JetBrainsMono Nerd Font"
 if ! ls "$HOME"/.fonts/JetBrainsMono/*.ttf >/dev/null 2>&1; then
   mkdir -p "$HOME/.fonts/JetBrainsMono"
