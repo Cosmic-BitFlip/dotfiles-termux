@@ -115,23 +115,22 @@ static void kick(void) {
     if (dbg && (n++ % 40) == 0) fprintf(stderr, "txshim: kick #%d out=%p scene=%p mgr=%p\n", n, out_main, scene_out, cur_mgr);
     /* o mango so repinta a regiao com dano e o dano do cursor por software nao chega;
      * mover a saida 1px e voltar danifica a saida inteira (limitado a ~60/s) */
-    if (sp && scene_out && ms >= 16 && getenv("TX_NO_DAMAGE") == NULL) {
+    if (sp && scene_out && ms >= 16 && getenv("TX_DAMAGE") != NULL) {
         last = t; sp(scene_out, 1, 0); sp(scene_out, 0, 0);
     }
-    if (f && out_main) f(out_main);
+    if (f && out_main && getenv("TX_DAMAGE")) f(out_main);
 }
 static int cur_in;
 static int cur_fixed(void *cur) {
-    void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
-    if (getenv("TX_COMPOSITOR_CURSOR") || cur_in || !cur_mgr || !cur || !f) return 0;
-    cur_in = 1; f(cur, cur_mgr, "left_ptr"); cur_in = 0;
-    kick();
+    void (*u)(void *) = sym("wlr_cursor_unset_image");
+    if (getenv("TX_COMPOSITOR_CURSOR") || cur_in || !cur || !u) return 0;
+    cur_in = 1; u(cur); cur_in = 0;
     return 1;
 }
 void wlr_cursor_set_xcursor(void *cur, void *mgr, const char *name) {
     void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
     if (mgr) cur_mgr = mgr;
-    if (!cur_in && !getenv("TX_COMPOSITOR_CURSOR")) name = "left_ptr";
+    if (cur_fixed(cur)) return;
     int was = cur_in; cur_in = 1; f(cur, mgr, name); cur_in = was;
 }
 void wlr_cursor_set_surface(void *cur, void *surf, int32_t hx, int32_t hy) {
