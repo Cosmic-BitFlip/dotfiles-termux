@@ -14,7 +14,8 @@
 set -u
 
 RUNDIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
-SOCK="$RUNDIR/txwl.sock"
+# Fix socket path: app usa fixo $PREFIX/tmp/txwl.sock, então igualamos aqui
+SOCK="$PREFIX/tmp/txwl.sock"
 LOG="$HOME/.tx-home/wayland.log"
 MANGOPROG="$PREFIX/lib/mango-termux/mango"
 mkdir -p "$HOME/.tx-home"

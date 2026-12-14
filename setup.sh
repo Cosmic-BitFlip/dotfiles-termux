@@ -12,7 +12,10 @@ mkdir -p "$T"
 
 say "pacotes"
 pkg update -y && pkg install -y x11-repo && apt update -y
-pkg install -y \
+# instala um por um para que, se falhar, o script nao abandone silenciosamente
+say "instalando pacotes um a um"
+FAILED=()
+for pkg in \
   dbus cava quickshell python termux-api libnotify \
   foot libwayland xwayland \
   pulseaudio papirus-icon-theme ttf-nerd-fonts-symbols fontconfig fontconfig-utils \
@@ -21,7 +24,17 @@ pkg install -y \
   clang make pkg-config pango libcairo libxkbcommon \
   libxcb xcb-util-wm xcb-util-renderutil termux-gui-c \
   vulkan-loader-generic mesa libdrm cjson libandroid-wordexp \
-  pcre2 libpixman libandroid-stub glib harfbuzz wlroots
+  pcre2 libpixman libandroid-stub glib harfbuzz wlroots; do
+  if pkg install -y "$pkg" 2>/dev/null; then
+    true
+  else
+    FAILED+=("$pkg")
+  fi
+done
+if [ ${#FAILED[@]} -gt 0 ]; then
+  echo "AVISO: os seguintes pacotes falharam ao instalar:"
+  for f in "${FAILED[@]}"; do echo "  - $f"; done
+fi
 
 say "fonte JetBrainsMono Nerd Font"
 if ! ls "$HOME"/.fonts/JetBrainsMono/*.ttf >/dev/null 2>&1; then
@@ -38,7 +51,14 @@ if [ -x "$R/prebuilt/mango" ]; then
   install -Dm755 "$R/prebuilt/mango" "$PREFIX/lib/mango-termux/mango"
   install -Dm755 "$R/prebuilt/libwlroots-0.20.so" "$PREFIX/lib/mango-termux/libwlroots-0.20.so"
   install -Dm755 "$R/prebuilt/libscenefx-0.5.so" "$PREFIX/lib/mango-termux/libscenefx-0.5.so"
-  install -Dm755 "$R/prebuilt/mmsg" "$PREFIX/bin/mmsg"
+  install -Dm755 "$R/prebuilt/mmsg" "$PREFIX/lib/mango-termux/mmsg"
+  # wrapper para garantir RUNPATH correto (libwlroots em mango-termux/)
+  mkdir -p "$PREFIX/bin"
+  cat > "$PREFIX/bin/mmsg" <<'WRAPPER'
+#!/data/data/com.termux/files/usr/bin/sh
+LD_LIBRARY_PATH="$PREFIX/lib/mango-termux${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$PREFIX/lib/mango-termux/mmsg" "$@"
+WRAPPER
+  chmod +x "$PREFIX/bin/mmsg"
 elif [ -x "$HOME/mango-gpu/build/mango" ]; then
   install -Dm755 "$HOME/mango-gpu/build/mango" "$PREFIX/lib/mango-termux/mango"
   echo "AVISO: usei o build local; as libs (libwlroots/libscenefx) precisam estar em $PREFIX/lib/mango-termux."
@@ -85,6 +105,16 @@ install -Dm644 "$R/firefox/user.js" "$HOME/.config/tx/firefox-user.js"
 # gera tema/efeitos do mango já na instalação
 TX_SESSION=wayland "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 TX_SESSION=wayland "$HOME/.local/bin/tx-visual" apply 2>/dev/null
+
+# 2) bibliotecas faltando nos binários prontos (checagem Fase 0)
+say "checando bibliotecas dependentes"
+for b in prebuilt/mango prebuilt/mmsg prebuilt/wvkbd-mobintl prebuilt/libwlroots-0.20.so prebuilt/libscenefx-0.5.so; do
+  echo "== $b"; readelf -d "$b" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | while read -r l; do
+    case $l in /*) [ -e "$l" ] || echo "FALTA $l";; *)
+      [ -e "$PREFIX/lib/$l" ] || [ -e "$PREFIX/lib/mango-termux/$l" ] || [ -e "/system/lib64/$l" ] || echo "FALTA $l";; esac
+  done
+done
+
 rmdir "$B" "$HOME/.tx-backup" 2>/dev/null
 rm -rf "$T"
 say "pronto!"
