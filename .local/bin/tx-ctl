@@ -108,6 +108,8 @@ pairs = [
   ("--text", g("text", "#c0caf5")), ("--text-sp", g("rose", "#7aa2f7")),
   ("--text-press", g("base", "#1a1b26")), ("--text-press-sp", g("base", "#1a1b26")),
   ("--text-swipe", g("base", "#1a1b26")), ("--text-swipe-sp", g("base", "#1a1b26")),
+  # dicas (label2 do svkbd): cor de destaque, como o azul do svkbd
+  ("--text-hint", g("foam", "#9ccfd8")), ("--text-hint-sp", g("foam", "#9ccfd8")),
 ]
 for k, v in pairs: print(k); print(v)
 PY
@@ -122,9 +124,11 @@ kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o te
   [ "$hl" -lt 220 ] && hl=220; [ "$hl" -gt 480 ] && hl=480
   local -a cor=(); mapfile -t cor < <(kbd_args)
   pkill -x wvkbd-mobintl 2>/dev/null
-  # fonte/cantos/cores do svkbd; --no-popup evita o popup que o mango nao configura
+  # fonte/cantos/cores do svkbd; --no-popup evita o popup que o mango nao configura.
+  # --non-exclusive: o teclado sobrepoe em vez de empurrar o fundo pra cima.
+  # tamanho em pt (22) = mesmo que o svkbd (Xft size=22); "22px" ficava menor.
   setsid -f wvkbd-mobintl -H "$hp" -L "$hl" \
-    --fn "DejaVu Sans Bold 22px" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup "${cor[@]}" \
+    --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup --non-exclusive "${cor[@]}" \
     </dev/null >/dev/null 2>&1
   touch "$C/kbd"
 }

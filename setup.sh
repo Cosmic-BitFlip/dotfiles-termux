@@ -56,12 +56,13 @@ elif ! command -v wvkbd-mobintl >/dev/null; then
   say "wvkbd-mobintl (compilando)"
   git clone -q --depth 1 https://github.com/jjsullivan5196/wvkbd.git "$T/wvkbd" \
     && git -C "$T/wvkbd" apply "$R/wvkbd/shm-android.patch" \
-    && make -C "$T/wvkbd" CC=clang LAYOUT=mobile-intl \
+    && git -C "$T/wvkbd" apply "$R/wvkbd/tx-keyboard.patch" \
+    && make -C "$T/wvkbd" CC=clang LAYOUT=mobintl wvkbd-mobintl \
     && install -m755 "$T/wvkbd/wvkbd-mobintl" "$PREFIX/bin/" || echo "AVISO: wvkbd falhou"
 fi
 
 say "arquivos (backup do que existir em $B)"
-cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -path "./wvkbd/*" ! -path "./prebuilt/*" ! -path "./tools/*" ! -path './.config/wallpaper*' ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
+cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -path "./wvkbd/*" ! -path "./prebuilt/*" ! -path "./tools/*" ! -path "./firefox/*" ! -path './.config/wallpaper*' ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
   f=${f#./}; d=$HOME/$f
   [ -e "$d" ] && { mkdir -p "$B/$(dirname "$f")"; cp -p "$d" "$B/$f"; }
   mkdir -p "$(dirname "$d")"; cp -p "$f" "$d"
@@ -76,6 +77,11 @@ chmod +x "$HOME/.tx-start.sh" "$HOME"/.local/bin/tx-* 2>/dev/null
 for f in "$HOME"/.local/bin/tx-* "$HOME/.local/bin/mango-gpu"; do
   [ -e "$f" ] && ln -sf "$f" "$PREFIX/bin/$(basename "$f")"
 done
+# Firefox: ajustes de toque para a tela do aparelho. Aplica nos perfis que ja
+# existem; quem ainda nao abriu o Firefox roda "tx-firefox" depois.
+say "Firefox (ajustes de toque)"
+install -Dm644 "$R/firefox/user.js" "$HOME/.config/tx/firefox-user.js"
+"$HOME/.local/bin/tx-firefox" || true
 # gera tema/efeitos do mango já na instalação
 TX_SESSION=wayland "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 TX_SESSION=wayland "$HOME/.local/bin/tx-visual" apply 2>/dev/null

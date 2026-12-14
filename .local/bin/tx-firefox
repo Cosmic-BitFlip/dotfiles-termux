@@ -1,0 +1,55 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# tx-firefox: aplica os ajustes de toque do tx-home em todos os perfis do
+# Firefox (user.js). Rode depois de abrir o Firefox pela primeira vez e sempre
+# que quiser reaplicar; pode rodar sem medo, o bloco e substituido.
+# uso: tx-firefox
+set -u
+SRC="${TX_FIREFOX_PREFS:-$HOME/.config/tx/firefox-user.js}"
+[ -f "$SRC" ] || SRC="$HOME/dotfiles-termux/firefox/user.js"
+if [ ! -f "$SRC" ]; then
+  echo "tx-firefox: nao achei $SRC (rode o setup.sh)" >&2
+  exit 1
+fi
+START='// >>> tx-home touch (gerado por tx-firefox) >>>'
+END='// <<< tx-home touch <<<'
+T=$(mktemp "${TMPDIR:-$PREFIX/tmp}/tx-firefox.XXXXXX") || exit 1
+trap 'rm -f "$T"' EXIT
+
+applied=0
+for base in "$HOME/.config/mozilla/firefox" "$HOME/.mozilla/firefox"; do
+  [ -d "$base" ] || continue
+  for p in "$base"/*/; do
+    [ -d "$p" ] || continue
+    # um perfil tem prefs.js, times.json ou compatibility.ini; ignora
+    # Crash Reports, Pending Pings, Profile Groups e afins
+    [ -f "$p/prefs.js" ] || [ -f "$p/times.json" ] || [ -f "$p/compatibility.ini" ] || continue
+    : > "$T"
+    uf="${p%/}/user.js"
+    if [ -f "$uf" ]; then
+      awk -v s="$START" -v e="$END" '
+        $0 == s { skip = 1; next }
+        $0 == e { skip = 0; next }
+        !skip { print }
+      ' "$uf" > "$T"
+    fi
+    {
+      printf '%s\n' "$START"
+      cat "$SRC"
+      printf '%s\n' "$END"
+    } >> "$T"
+    if ! cmp -s "$T" "$uf"; then
+      cp "$T" "$uf"
+      echo "atualizado: $uf"
+    else
+      echo "ja estava:  $uf"
+    fi
+    applied=$((applied + 1))
+  done
+done
+
+if [ "$applied" = 0 ]; then
+  echo "tx-firefox: nenhum perfil do Firefox ainda."
+  echo "Abra o Firefox uma vez e rode 'tx-firefox' de novo."
+else
+  echo "Pronto ($applied perfil(is)). Feche e abra o Firefox para aplicar."
+fi

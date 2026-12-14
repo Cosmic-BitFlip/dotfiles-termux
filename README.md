@@ -42,9 +42,11 @@ tema/efeitos. Nada existente é perdido: o que já existir vai para
 
 - **Workspaces** (pílulas/pontos/números — Ajustes › Barra).
 - **Teclado**: cópia do svkbd no wvkbd (5 fileiras, teclas chapadas, fonte
-  DejaVu Sans Bold 22px). O ícone abre/fecha na hora (o processo fica vivo
-  escondido) e a busca do Wallhaven abre o teclado sozinha. O tamanho acompanha
-  a tela (~1/3) e as cores vêm do tema.
+  DejaVu Sans Bold 22 pt — o mesmo tamanho do svkbd, com as dicas `1..0`,
+  `@#$_&-+()`, etc. no canto de cada tecla). O ícone abre/fecha na hora (o
+  processo fica vivo escondido) e a busca do Wallhaven abre o teclado sozinha.
+  O tamanho acompanha a tela (~1/3), as cores vêm do tema e o teclado fica
+  sobreposto (não empurra o wallpaper/janelas para cima).
 - **Papel de parede**: Ajustes › Wallpaper mostra as pastas
   `~/.config/wallpapers-v` (retrato) e `wallpapers-h` (paisagem). Tocar em
   qualquer miniatura aplica na hora (mesmo da outra orientação), com fade
@@ -64,6 +66,20 @@ tema/efeitos. Nada existente é perdido: o que já existir vai para
 regeneradas em `~/.cache/tx/foot.ini` pelo `tx-tema` a cada troca de tema ou
 ajuste de opacidade (Ajustes › Aparência › opacidade do terminal).
 
+## Firefox (toque)
+
+O `setup.sh` aplica um bloco de ajustes de toque no `user.js` dos perfis do
+Firefox que já existirem (`pointer: coarse`, sem hover, toque longo = menu de
+contexto, pinch para zoom e barras finas). Quem abrir o Firefox depois do
+setup roda uma vez:
+
+```sh
+tx-firefox
+```
+
+Rode de novo sempre que quiser reaplicar. O bloco é substituído sem mexer no
+resto do `user.js`; depois feche e abra o Firefox.
+
 ## Comandos úteis
 
 ```sh
@@ -78,6 +94,7 @@ tx-ctl kbd            # abre/fecha o teclado
 tx-ctl kbdshow        # só mostra (usado ao abrir a busca)
 tx-ctl kbdhide        # só esconde (sem matar o processo)
 tx-ctl kbdreload      # recria o teclado (rotação/tema)
+tx-firefox            # aplica os ajustes de toque nos perfis do Firefox
 tx-tema gen           # regenera tema, cores do mango, foot e teclado
 tx-visual apply       # reaplica efeitos/cores do compositor
 ```
