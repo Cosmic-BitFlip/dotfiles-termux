@@ -4,7 +4,7 @@
 # o compositor chama este script pelo caminho absoluto e o Quickshell (filho)
 # invoca tx-ctl/tx-tema/tx-gpu/notif-mirror pelo nome: garante o PATH aqui
 export PATH="$HOME/.local/bin:$PATH"
-export MOZ_USE_XINPUT2=1
+[ -n "${WAYLAND_DISPLAY:-}" ] || export MOZ_USE_XINPUT2=1  # so X11
 C="${XDG_CACHE_HOME:-$HOME/.cache}/tx"; mkdir -p "$C"
 TX_CITY=""                    # cidade do clima (vazio = pelo IP)
 TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
@@ -68,7 +68,7 @@ weather(){
   echo "{\"t\":\"${t:-?}\",\"c\":\"${c:-sem dados}\",\"f\":\"${f:-?}\",\"w\":\"${wd:-?}\",\"h\":\"${h:-?}\",\"l\":\"${l}\"}"
 }
 toggles(){
-  echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0)}"
+  echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0),\"modo\":\"$(sed -n 's/^touchMode=//p' "${PREFIX:-}/var/run/tx-home/prefs" 2>/dev/null)\"}"
 }
 wifi(){
   j=$(timeout -s KILL 8 termux-wifi-connectioninfo </dev/null 2>/dev/null | tr -d '\n' | sed 's/": */":/g')
@@ -110,7 +110,7 @@ torch(){
   else touch "$C/torch"; timeout -s KILL 3 termux-torch on; fi
 }
 touchmode(){
-  if [ "$WL" = 1 ]; then exit 0; fi      # no Wayland o toque é do app
+  if [ "$WL" = 1 ]; then tx-pref touchMode=next; return; fi
   if [ -f "$C/pad" ]; then rm "$C/pad"; m=$TOUCH_DIRECT; else touch "$C/pad"; m=$TOUCH_PAD; fi
   timeout 5 termux-x11-preference "touchMode:$m" >/dev/null 2>&1
 }
@@ -151,9 +151,7 @@ kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o te
     --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup --non-exclusive "${cor[@]}" \
     </dev/null >/dev/null 2>&1
   # Escreve a altura do teclado em arquivo para o QML ler
-  echo "$hp" > "$C/kbd-height"
   # Sinaliza ao QML que o teclado foi aberto
-  echo "true" > "$C/kbd-open"
   touch "$C/kbd"
 }
 
@@ -168,7 +166,7 @@ kbdshow(){  # mostra sem alternar (usado ao abrir a busca do wallhaven)
 
 kbdhide(){  # esconde sem matar (abre instantaneo depois)
   [ "$WL" = 1 ] || return 0
-  pkill -USR1 -x wvkbd-mobintl 2>/dev/null; rm -f "$C/kbd" "$C/kbd-height" "$C/kbd-open"
+  pkill -USR1 -x wvkbd-mobintl 2>/dev/null; rm -f "$C/kbd"
 }
 
 kbd(){
@@ -177,7 +175,7 @@ kbd(){
       # reaproveita o processo: abrir/fechar fica instantâneo
       if [ -f "$C/kbd" ]; then kbdhide; else kbdshow; fi
     else
-      rm -f "$C/kbd" "$C/kbd-height" "$C/kbd-open"
+      rm -f "$C/kbd"
       kbd_start
     fi
   else
@@ -417,13 +415,18 @@ boot(){
     dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork 2>/dev/null
   }
   say_timing "boot-dbus"
+  if [ "$WL" = 1 ]; then
+    bar_start   # P2: a barra aparece antes de gerar tema/efeitos
+    say_timing "boot-barra"
+    pkill -f 'wl-paste.*tx-clip' 2>/dev/null
+    setsid -f tx-clip watch </dev/null >/dev/null 2>&1
+  fi
   tx-tema gen 2>/dev/null
 ( timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; } ) >/dev/null 2>&1 &
   say_timing "boot-pulse"
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
   if [ "$WL" = 1 ]; then
     say_timing "boot-mango"
-    bar_start   # barra primeiro; efeitos e wallpaper vêm depois
     tx-visual apply 2>/dev/null
     reload_mango
     wallset

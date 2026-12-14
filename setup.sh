@@ -82,7 +82,7 @@ elif ! command -v wvkbd-mobintl >/dev/null; then
 fi
 
 say "arquivos (backup do que existir em $B)"
-cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -path "./wvkbd/*" ! -path "./prebuilt/*" ! -path "./tools/*" ! -path "./firefox/*" ! -path './.config/wallpaper*' ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
+cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -path "./wvkbd/*" ! -path "./prebuilt/*" ! -path "./tools/*" ! -path "./firefox/*" ! -path "./shim/*" ! -path "./docs/*" ! -path "./examples/*" ! -path './.config/wallpaper*' ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
   f=${f#./}; d=$HOME/$f
   [ -e "$d" ] && { mkdir -p "$B/$(dirname "$f")"; cp -p "$d" "$B/$f"; }
   mkdir -p "$(dirname "$d")"; cp -p "$f" "$d"
@@ -99,7 +99,7 @@ for f in "$HOME"/.local/bin/tx-* "$HOME/.local/bin/mango-gpu"; do
 done
 # variáveis de toque do Firefox também nos shells do Termux
 mkdir -p "$PREFIX/etc/profile.d"
-echo 'export MOZ_USE_XINPUT2=1' > "$PREFIX/etc/profile.d/tx-mango.sh"
+rm -f "$PREFIX/etc/profile.d/tx-mango.sh"  # XInput2 e so do X11
 # Firefox: ajustes de toque para a tela do aparelho. Aplica nos perfis que ja
 # existem; quem ainda nao abriu o Firefox roda "tx-firefox" depois.
 say "Firefox (ajustes de toque)"
@@ -108,6 +108,14 @@ install -Dm644 "$R/firefox/user.js" "$HOME/.config/tx/firefox-user.js"
 # gera tema/efeitos do mango já na instalação
 TX_SESSION=wayland "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 TX_SESSION=wayland "$HOME/.local/bin/tx-visual" apply 2>/dev/null
+
+say "tx-home: clipboard, libtxshim, ponte de toque"
+for p in wl-clipboard wtype clang; do pkg install -y "$p" >/dev/null 2>&1 || echo "AVISO: pacote $p falhou"; done
+mkdir -p "$PREFIX/var/run/tx-home" "$PREFIX/lib/mango-termux" "$HOME/.local/share/tx-home"
+[ -p "$PREFIX/var/run/tx-home/touchbridge.fifo" ] || mkfifo "$PREFIX/var/run/tx-home/touchbridge.fifo"
+clang -shared -fPIC -O2 -Wall "$R/shim/txshim.c" -o "$PREFIX/lib/mango-termux/libtxshim.so" -ldl \
+  || echo "AVISO: libtxshim nao compilou (toque direto/volume/scroll ficam desligados)"
+install -m755 "$R/examples/example.sh" "$HOME/.local/share/tx-home/example.sh"
 
 # 2) bibliotecas faltando nos binários prontos (checagem Fase 0)
 say "checando bibliotecas dependentes"

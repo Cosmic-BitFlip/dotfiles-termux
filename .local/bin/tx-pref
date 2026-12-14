@@ -1,68 +1,18 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# tx-pref: toggle/ set preferences with immediate effect
-# Usage: tx-pref [chave=valor] or tx-pref --list
-
-PREF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tx"
-PREF_FILE="$PREF_DIR/preferences.conf"
-
-# Default preferences
-DEFAULT_TOUCH_MODE=3  # 3 = direct touch
-DEFAULT_BACK_KEY_ACTION="keyboard"  # keyboard or pass-through
-DEFAULT_VOLUME_KEYS="compositor"  # compositor or android
-
-# Initialize preferences file if it doesn't exist
-mkdir -p "$PREF_DIR" 2>/dev/null
-if [ ! -f "$PREF_FILE" ]; then
-    cat > "$PREF_FILE" << EOF
-touch_mode=$DEFAULT_TOUCH_MODE
-back_key_action=$DEFAULT_BACK_KEY_ACTION
-volume_keys=$DEFAULT_VOLUME_KEYS
-EOF
-fi
-
-# Parse arguments
-if [ "$1" = "--list" ]; then
-    cat "$PREF_FILE"
-    exit 0
-fi
-
-if [ -z "$1" ]; then
-    echo "Usage: tx-pref [chave=valor] or tx-pref --list"
-    exit 1
-fi
-
-# Parse chave=valor
-KEY_VAL="$1"
-KEY="${KEY_VAL%%=}"
-VAL="${KEY_VAL#*=}"
-
-# Validate key
-case "$KEY" in
-    touch_mode)
-        # Update touch mode
-        m=$VAL
-        C="${XDG_CACHE_HOME:-$HOME/.cache}/tx"; mkdir -p "$C"
-        if [ "$VAL" = "1" ]; then
-            touch "$C/pad"
-        elif [ "$VAL" = "3" ]; then
-            rm -f "$C/pad"
-        fi
-        echo "touch_mode set to $VAL"
-        # Apply immediately - toggle the mode
-        tx-ctl touchmode 2>&1
-        ;;
-    back_key)
-        # Update back key action
-        # This would need Android-level changes, just log it
-        echo "back_key_action set to $VAL (requires Android config)"
-        ;;
-    volume_keys)
-        # Update volume key behavior
-        # This would need mango config changes, just log it
-        echo "volume_keys set to $VAL (requires mango config)"
-        ;;
-    *)
-        echo "Unknown key: $KEY"
-        echo "Available keys: touch_mode, back_key, volume_keys"
-        ;;
+# tx-pref chave=valor | --get chave | --list  (fala com o app tx-home pelo FIFO)
+D="$PREFIX/var/run/tx-home"
+case ${1:-} in
+  --list) cat "$D/prefs" 2>/dev/null || { echo "tx-pref: abra a Home (tela Wayland) uma vez" >&2; exit 1; } ;;
+  --get) sed -n "s/^${2:?}=//p" "$D/prefs" ;;
+  *=*)
+    [ -p "$D/control.fifo" ] || { echo "tx-pref: app sem controle; abra a Home" >&2; exit 1; }
+    for kv in "$@"; do
+      timeout 3 sh -c 'printf "set %s %s\n" "$1" "$2" > "$3"' _ "${kv%%=*}" "${kv#*=}" "$D/control.fifo" \
+        || { echo "tx-pref: o app nao esta ouvindo" >&2; exit 1; }
+    done
+    sleep 0.3 ;;
+  *) echo "uso: tx-pref chave=valor | --get chave | --list
+  touchMode=direct|trackpad|simulated|next   dragScroll=true|false
+  volumeKeys=compositor|android   backKey=keyboard|compositor|android
+  clipboardSync=true|false   debug=true|false   fullscreen=true|false" ;;
 esac

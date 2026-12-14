@@ -1,0 +1,10 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# tx-clip in (app -> Wayland, via stdin) | out (chamado pelo wl-paste) | watch
+C="$HOME/.cache/tx"; mkdir -p "$C"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$PREFIX/tmp}"
+new(){ cat > "$C/clip.$$"; if [ ! -s "$C/clip.$$" ] || cmp -s "$C/clip.$$" "$C/clip.last"; then rm -f "$C/clip.$$"; return 1; fi; mv "$C/clip.$$" "$C/clip.last"; chmod 600 "$C/clip.last"; }
+case ${1:-} in
+  in) new && wl-copy < "$C/clip.last" >/dev/null 2>&1 ;;
+  out) new && timeout 8 termux-clipboard-set < "$C/clip.last" >/dev/null 2>&1 ;;
+  watch) exec wl-paste -n -t text --watch "$0" out ;;
+esac

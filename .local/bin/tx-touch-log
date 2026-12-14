@@ -1,19 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# tx-touch-log: imprime eventos da ponte de toque formatados
-# Formato: <timestamp_ms> <down|move|up|cancel> <id> <x> <y> <pressure>
-# mais uma linha "frame" ao fim de cada pacote
-
-FIFO="/data/data/com.termux/files/usr/var/run/tx-home/touchbridge.fifo"
-
-if [ ! -p "$FIFO" ]; then
-    echo "Erro: ponte de toque nao existe em $FIFO"
-    exit 1
-fi
-
-# Loop lendo da FIFO (nao bloqueante com timeout)
-while true; do
-    # Tenta ler um bloco de eventos com timeout de 0.1s
-    if timeout 0.1 cat "$FIFO" 2>/dev/null; then
-        echo "frame"
-    fi
-done
+# mostra os eventos de toque da ponte (Ctrl+C sai). So um leitor por vez.
+F="$PREFIX/var/run/tx-home/touchbridge.fifo"
+[ -p "$F" ] || { echo "sem ponte: abra a Home" >&2; exit 1; }
+exec 3<>"$F"
+exec cat <&3

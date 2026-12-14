@@ -6,4 +6,8 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
 export WLR_BACKENDS=txwl MANGO_TERMUX_RENDERER=ahb WLR_LIBINPUT_NO_DEVICES=1
 export XDG_SESSION_TYPE=wayland
 unset LD_LIBRARY_PATH LD_PRELOAD DISPLAY
+# libtxshim: toque real, scroll e teclas de volume (desligar: touch ~/.config/tx/noshim)
+mkdir -p "$PREFIX/var/run/tx-home"; rm -f "$PREFIX/var/run/tx-home/shim.ok" "$PREFIX/var/run/tx-home/direct.fail"
+S="$PREFIX/lib/mango-termux/libtxshim.so"
+[ -f "$S" ] && [ ! -e "$HOME/.config/tx/noshim" ] && export LD_PRELOAD="$S"
 exec "$PREFIX/lib/mango-termux/mango" "$@"

@@ -472,8 +472,8 @@ PanelWindow {
           Row { spacing: 6
             Icone { glifo: "\uf0eb"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.torch === 1 ? bar.cPine : bar.cCartao
               onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); dTog.atualizar() } }
-            Icone { glifo: "\uf25a"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao
-              onToque: { Quickshell.execDetached(["tx-ctl", "kbd"]); } }
+            Icone { glifo: "\uf25a " + (({ direct: "toque", trackpad: "pad", simulated: "simul" })[bar.tg.modo] || ""); largura: 128; alto: 84; tamanho: 20; fundo: bar.cCartao
+              onToque: { Quickshell.execDetached(["tx-ctl", "touchmode"]); dTog.atualizar() } }
             Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 128; alto: 84; tamanho: 32; fundo: bar.pausado ? bar.cPine : bar.cCartao
               onToque: bar.pausado = !bar.pausado }
             Icone { glifo: "\uf120"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao

@@ -15,6 +15,9 @@ user_pref("ui.click_hold_context_menus.delay", 500);
 
 // pinch para zoom (no desktop o APZ vem desligado por padrao)
 user_pref("apz.allow_zooming", true);
+user_pref("general.smoothScroll", true);
+user_pref("apz.gtk.kinetic_scroll.enabled", true);
+user_pref("apz.gtk.touchpad_pinch.enabled", true);
 user_pref("apz.allow_double_tap_zooming", true);
 user_pref("browser.gesture.pinch.in", "cmd_fullZoomReduce");
 user_pref("browser.gesture.pinch.out", "cmd_fullZoomEnlarge");
