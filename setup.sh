@@ -105,6 +105,8 @@ rm -f "$PREFIX/etc/profile.d/tx-mango.sh"  # XInput2 e so do X11
 say "Firefox (ajustes de toque)"
 install -Dm644 "$R/firefox/user.js" "$HOME/.config/tx/firefox-user.js"
 "$HOME/.local/bin/tx-firefox" || true
+# cursor visivel (nao ha tema de cursor no Termux)
+python3 "$HOME/.local/bin/tx-cursor" || echo "AVISO: cursor nao gerado"
 # gera tema/efeitos do mango já na instalação
 TX_SESSION=wayland "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 TX_SESSION=wayland "$HOME/.local/bin/tx-visual" apply 2>/dev/null

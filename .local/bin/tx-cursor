@@ -1,0 +1,48 @@
+#!/data/data/com.termux/files/usr/bin/python3
+# gera o tema de cursor "tx-cursor" (seta Rose Pine); o Termux nao traz nenhum
+import os, struct
+d = os.path.expanduser("~/.local/share/icons/tx-cursor")
+os.makedirs(d + "/cursors", exist_ok=True)
+P = [(0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12)]
+
+def inside(x, y):
+    r = False
+    for (ax, ay), (bx, by) in zip(P, P[-1:] + P[:-1]):
+        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+            r = not r
+    return r
+
+def image(n):
+    k = n / 24.0
+    m = [[inside((x + .5) / k - 1, (y + .5) / k - 1) for x in range(n)] for y in range(n)]
+    w = max(1, round(1.5 * k))
+    px = bytearray()
+    for y in range(n):
+        for x in range(n):
+            c = 0
+            if m[y][x]:
+                edge = any(not (0 <= x + i < n and 0 <= y + j < n and m[y + j][x + i])
+                           for i in (-w, 0, w) for j in (-w, 0, w))
+                c = 0xff191724 if edge else 0xffe0def4
+            px += struct.pack("<I", c)
+    hot = round(k)
+    return struct.pack("<9I", 36, 0xfffd0002, n, 1, n, n, hot, hot, 0) + bytes(px)
+
+sizes = (24, 32, 48)
+chunks = [image(n) for n in sizes]
+pos = 16 + 12 * len(sizes)
+toc = b""
+for n, c in zip(sizes, chunks):
+    toc += struct.pack("<3I", 0xfffd0002, n, pos)
+    pos += len(c)
+with open(d + "/cursors/default", "wb") as f:
+    f.write(b"Xcur" + struct.pack("<3I", 16, 0x10000, len(sizes)) + toc + b"".join(chunks))
+for name in ("left_ptr arrow text xterm ibeam pointer hand1 hand2 grab grabbing wait watch progress "
+             "left_ptr_watch crosshair move fleur all-scroll help not-allowed col-resize row-resize "
+             "n-resize s-resize e-resize w-resize ne-resize nw-resize se-resize sw-resize "
+             "ew-resize ns-resize nesw-resize nwse-resize top_left_corner bottom_right_corner").split():
+    p = d + "/cursors/" + name
+    if not os.path.lexists(p):
+        os.symlink("default", p)
+with open(d + "/index.theme", "w") as f:
+    f.write("[Icon Theme]\nName=tx-cursor\n")
