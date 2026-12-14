@@ -145,6 +145,8 @@ if ! command -v wl-copy >/dev/null || ! command -v wtype >/dev/null; then
     "$(pkg-config --modversion wayland-client)" \
     -Dlibraries=false -Dtests=false -Ddocumentation=false -Ddtd_validation=false || echo "AVISO: sem wayland-scanner"
 fi
+# binario antigo tem "/tmp/wl-copy-buffer" fixo (mkdtemp: Permission denied): recompila
+grep -qaP '\x00/tmp/wl-copy-buffer' "$(command -v wl-copy)" 2>/dev/null && rm -f "$PREFIX/bin/wl-copy" "$PREFIX/bin/wl-paste"
 command -v wl-copy >/dev/null || build_src wl-clipboard https://github.com/bugaevc/wl-clipboard.git v2.2.1 || install -m755 "$T/wl-clipboard/build/src/wl-copy" "$T/wl-clipboard/build/src/wl-paste" "$PREFIX/bin/" || echo "AVISO: wl-clipboard falhou"
 command -v wtype >/dev/null || build_src wtype https://github.com/atx/wtype.git v0.4 || echo "AVISO: wtype falhou"
 
