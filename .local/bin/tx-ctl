@@ -142,13 +142,16 @@ kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o te
   hp=$((max * 36 / 100)); hl=$((min * 36 / 100))
   [ "$hp" -lt 320 ] && hp=320; [ "$hp" -gt 760 ] && hp=760
   [ "$hl" -lt 220 ] && hl=220; [ "$hl" -gt 480 ] && hl=480
-  local -a cor=(); mapfile -t cor < <(kbd_args)
+  local -a cor=() ex=(); mapfile -t cor < <(kbd_args)
+  # padrao: zona exclusiva (o mango encolhe as janelas lateladas acima do teclado).
+  # Para o teclado sobrepor as janelas: touch ~/.config/tx/kbd-overlay
+  [ -e "$HOME/.config/tx/kbd-overlay" ] && ex=(--non-exclusive)
   pkill -x wvkbd-mobintl 2>/dev/null
   # fonte/cantos/cores do svkbd; --no-popup evita o popup que o mango nao configura.
   # --non-exclusive: o teclado sobrepoe em vez de empurrar o fundo pra cima.
   # tamanho em pt (22) = mesmo que o svkbd (Xft size=22); "22px" ficava menor.
   setsid -f wvkbd-mobintl -H "$hp" -L "$hl" \
-    --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup --non-exclusive "${cor[@]}" \
+    --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup "${ex[@]}" "${cor[@]}" \
     </dev/null >/dev/null 2>&1
   # Escreve a altura do teclado em arquivo para o QML ler
   # Sinaliza ao QML que o teclado foi aberto
