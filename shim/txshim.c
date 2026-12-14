@@ -91,12 +91,25 @@ void wlr_pointer_init(void *p, const void *impl, const char *name) {
  * instante) ou o escondem (cursor some fora do painel do quickshell). Aqui o cursor do
  * compositor e SEMPRE o xcursor do tema (left_ptr), no tamanho de cursor_size.
  * Desligar: TX_COMPOSITOR_CURSOR=1 (comportamento normal). */
+/* O cursor e desenhado por software no frame do compositor; sem dano na saida o frame nao
+ * e refeito e a seta so aparece onde algo anima (painel). Pedimos um frame a cada mudanca. */
+static void *out_main;
+void wlr_output_init(void *o, void *backend, const void *impl, void *loop, const void *state) {
+    void (*f)(void *, void *, const void *, void *, const void *) = sym("wlr_output_init");
+    f(o, backend, impl, loop, state);
+    if (!out_main) out_main = o;
+}
+static void kick(void) {
+    void (*f)(void *) = sym("wlr_output_schedule_frame");
+    if (f && out_main) f(out_main);
+}
 static void *cur_mgr;
 static int cur_in;
 static int cur_fixed(void *cur) {
     void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
     if (getenv("TX_COMPOSITOR_CURSOR") || cur_in || !cur_mgr || !cur || !f) return 0;
     cur_in = 1; f(cur, cur_mgr, "left_ptr"); cur_in = 0;
+    kick();
     return 1;
 }
 void wlr_cursor_set_xcursor(void *cur, void *mgr, const char *name) {
@@ -155,6 +168,7 @@ static int move_to(double x, double y) {
     struct { void *pointer; uint32_t time_msec; double x, y; } ev = {ptr, now(), x / bw, y / bh};
     emit(ptr + 144, &ev);  /* events.motion_absolute */
     emit(ptr + 192, ptr);  /* events.frame */
+    kick();
     return 1;
 }
 
