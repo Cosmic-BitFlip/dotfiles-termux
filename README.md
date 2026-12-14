@@ -1,0 +1,97 @@
+# tx-home — branch `mango` (Wayland com GPU)
+
+Desktop para Android/Termux rodando **mango** (Wayland) com **GPU via
+AHardwareBuffer**: barra e painéis em Quickshell, wallpaper com transição,
+teclado virtual (wvkbd) e terminal foot transparente.
+
+A branch `main` mantém a versão X11 (Termux:X11 + i3). Esta branch é o
+Wayland nativo, desenhado direto na tela do app `tx-home`.
+
+## Instalação (usuário novo)
+
+1. Instale o app **tx-home** no Android:
+   https://github.com/Cosmic-BitFlip/tx-home
+2. No Termux (F-Droid, Android 10+):
+
+```sh
+pkg update
+git clone -b mango https://github.com/Cosmic-BitFlip/dotfiles-termux
+bash dotfiles-termux/setup.sh
+tx-wayland
+```
+
+3. Toque em **Home** no app. A tela Wayland abre com a barra e os painéis.
+   O `tx-wayland` já grava `~/.tx-home/session` para a Home abrir o Wayland.
+   Para voltar ao X11 depois: `printf 'x11\n' > ~/.tx-home/session`.
+
+O `setup.sh` instala os pacotes, a fonte JetBrainsMono Nerd Font e os
+binários prontos de `prebuilt/`:
+
+| arquivo | destino |
+| --- | --- |
+| `mango` + `libwlroots`/`libscenefx` | `$PREFIX/lib/mango-termux/` |
+| `mmsg` (IPC do compositor) | `$PREFIX/bin/` |
+| `wvkbd-mobintl` (teclado, patch memfd) | `$PREFIX/bin/` |
+
+Ele também copia as configurações para `~/.config`, cria os atalhos em
+`$PREFIX/bin` (`tx-ctl`, `tx-tema`, `tx-visual`, `tx-wayland`, ...) e gera o
+tema/efeitos. Nada existente é perdido: o que já existir vai para
+`~/.tx-backup/<data>/`.
+
+## O que tem na barra
+
+- **Workspaces** (pílulas/pontos/números — Ajustes › Barra).
+- **Teclado**: o ícone de teclado abre/fecha o wvkbd na hora (ele fica vivo
+  escondido entre um toque e outro). O tamanho acompanha a tela (~1/3), a
+  fonte e as cores vêm do tema.
+- **Papel de parede**: Ajustes › Wallpaper mostra as pastas
+  `~/.config/wallpapers-v` (retrato) e `wallpapers-h` (paisagem). A troca tem
+  fade suave e a rotação escolhe a pasta certa automaticamente.
+- **Buscar no Wallhaven**: no topo da aba Wallpaper. Busca SFW, mostra
+  miniaturas e baixa a imagem com o ratio detectado para a pasta correta.
+- **Tema**: troca a paleta (barra, painéis, foot, teclado e bordas do mango) ao
+  vivo, com transição.
+- **Aparência**: opacidade da barra/painéis e do terminal (foot), formas,
+  margens, recorte da câmera, relógio, clima, bateria.
+- **Sessão/Compositor**: reiniciar a barra, recarregar o compositor, fechar
+  todas as janelas, GPU em uso (`tx-gpu show`).
+
+## Terminal (foot)
+
+`~/.config/foot/foot.ini` só define fonte/padding. Cores e transparência são
+regeneradas em `~/.cache/tx/foot.ini` pelo `tx-tema` a cada troca de tema ou
+ajuste de opacidade (Ajustes › Aparência › opacidade do terminal).
+
+## Comandos úteis
+
+```sh
+tx-wayland            # sobe o compositor (espera a tela Wayland do app)
+tx-wayland --restart  # reinicia o compositor
+tx-ctl wallset        # reaplica o wallpaper da orientação atual
+tx-ctl wallcache      # pré-gera as versões recortadas dos wallpapers
+tx-ctl wallsearch rio # resultados do wallhaven em JSON
+tx-ctl walldl URL ID  # baixa e guarda na pasta certa
+tx-ctl kbd            # abre/fecha o teclado
+tx-ctl kbdreload      # recria o teclado (rotação/tema)
+tx-tema gen           # regenera tema, cores do mango, foot e teclado
+tx-visual apply       # reaplica efeitos/cores do compositor
+```
+
+Logs: `~/.tx-home/wayland.log` (compositor), `~/.tx-home/qs.log` (barra).
+
+## Desenvolvimento sem a tela do app
+
+`tools/headless.sh` sobe um host Wayland falso (`tools/txhost.c`) + mango +
+Quickshell em um framebuffer, com screenshot e toque:
+
+```sh
+tools/headless.sh start 720 1640
+tools/headless.sh shot tela          # salva $TMPDIR/txtest/tela.png
+tools/headless.sh tap 360 900
+tools/headless.sh ipc call panel walltab
+tools/headless.sh stop
+```
+
+`tools/pix.py` analisa os PPM (cores por linha, diferença entre capturas) e
+`tools/pixrows.py` acha as áreas com fotos — útil para validar layout sem
+depender de olhar a imagem.

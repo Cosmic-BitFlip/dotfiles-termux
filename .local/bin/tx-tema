@@ -21,6 +21,24 @@ gerar() {
     "overlaybackground:$mantle" "overlayforeground:$foam" "overlayshiftbackground:$mantle" "overlayshiftforeground:$foam"; do
     printf 'svkbd.%s: %s\n' "${p%%:*}" "${p#*:}"
   done > "$T/Xtema"
+  # ---- foot (terminal): paleta do tema + transparência ----
+  local op fp
+  op=$(sed -n 's/^term_opac=//p' "$HOME/.config/tx/visual" 2>/dev/null | tail -1)
+  [ -n "$op" ] || op=88
+  case $op in ''|*[!0-9]*) op=88;; esac
+  fp=$(awk -v n="$op" 'BEGIN{printf "%.2f", (n<0?0:(n>100?100:n))/100}')
+  {
+    echo "# gerado por tx-tema ($1); edições à mão se perdem"
+    echo "[colors-dark]"   # foot >= 1.24 usa colors-dark/colors-light
+    printf 'background=%s\nforeground=%s\n' "${base#\#}" "${text#\#}"
+    printf 'regular0=%s\nregular1=%s\nregular2=%s\nregular3=%s\n' "${mantle#\#}" "${love#\#}" "${pine#\#}" "${gold#\#}"
+    printf 'regular4=%s\nregular5=%s\nregular6=%s\nregular7=%s\n' "${rose#\#}" "${iris#\#}" "${foam#\#}" "${subtle#\#}"
+    printf 'bright0=%s\nbright1=%s\nbright2=%s\nbright3=%s\n' "${muted#\#}" "${love#\#}" "${pine#\#}" "${gold#\#}"
+    printf 'bright4=%s\nbright5=%s\nbright6=%s\nbright7=%s\n' "${rose#\#}" "${iris#\#}" "${foam#\#}" "${text#\#}"
+    printf 'selection-foreground=%s\nselection-background=%s\n' "${base#\#}" "${rose#\#}"
+    printf 'cursor=%s %s\nalpha=%s\n' "${rose#\#}" "${base#\#}" "$fp"
+  } > "$T/foot.ini"
+
   # ---- mango (Wayland): cores 0xRRGGBBAA ----
   hex(){ printf '0x%sff' "$(echo "$1" | tr -d '#')"; }
   {
@@ -55,7 +73,9 @@ aplicar() {
     ( s=$(sig); [ -n "$s" ] || exit 0
       export MANGO_INSTANCE_SIGNATURE="$s"
       timeout 5 mmsg dispatch reload_config >/dev/null 2>&1
-      timeout 2 quickshell ipc -c tx call panel tema >/dev/null 2>&1 ) &
+      timeout 2 quickshell ipc -c tx call panel tema >/dev/null 2>&1
+      # o teclado virtual também segue o tema
+      pgrep -x wvkbd-mobintl >/dev/null 2>&1 && "$HOME/.local/bin/tx-ctl" kbdreload >/dev/null 2>&1 ) &
   else
     (
       export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$HOME/.cache/tx-bus}"

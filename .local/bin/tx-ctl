@@ -94,14 +94,63 @@ touchmode(){
   if [ -f "$C/pad" ]; then rm "$C/pad"; m=$TOUCH_DIRECT; else touch "$C/pad"; m=$TOUCH_PAD; fi
   timeout 5 termux-x11-preference "touchMode:$m" >/dev/null 2>&1
 }
+kbd_args(){  # cores do tema atual como argumentos do wvkbd
+  python3 - "$C/tema.json" <<'PY'
+import json, sys
+try: t = json.load(open(sys.argv[1]))
+except Exception: t = {}
+g = lambda k, d: t.get(k, d).lstrip("#")
+pairs = [
+  ("--bg", g("base", "#1a1b26")), ("--fg", g("overlay", "#292e42")),
+  ("--fg-sp", g("mantle", "#16161e")), ("--press", g("iris", "#bb9af7")),
+  ("--press-sp", g("love", "#f7768e")), ("--swipe", g("pine", "#9d7cd8")),
+  ("--text", g("text", "#c0caf5")), ("--text-sp", g("rose", "#7aa2f7")),
+  ("--text-press", g("base", "#1a1b26")), ("--text-press-sp", g("base", "#1a1b26")),
+  ("--text-swipe", g("base", "#1a1b26")), ("--text-swipe-sp", g("base", "#1a1b26")),
+]
+for k, v in pairs: print(k); print(v)
+PY
+}
+
+kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 1/3 da tela) e com o tema
+  local w h min max hp hl fs
+  g=$(screen); set -- $g; w=${1:-720}; h=${2:-1640}
+  if [ "$w" -gt "$h" ]; then min=$h; max=$w; else min=$w; max=$h; fi
+  hp=$((max * 36 / 100)); hl=$((min * 36 / 100))
+  [ "$hp" -lt 320 ] && hp=320; [ "$hp" -gt 760 ] && hp=760
+  [ "$hl" -lt 220 ] && hl=220; [ "$hl" -gt 480 ] && hl=480
+  if [ "$w" -gt "$h" ]; then fs=22; else fs=$((hp / 20)); [ "$fs" -lt 22 ] && fs=22; fi
+  local -a cor=(); mapfile -t cor < <(kbd_args)
+  pkill -x wvkbd-mobintl 2>/dev/null
+  setsid -f wvkbd-mobintl -H "$hp" -L "$hl" \
+    --fn "JetBrainsMono Nerd Font $fs" --corner-radius 22 -R 10 --bg-alpha 242 "${cor[@]}" \
+    </dev/null >/dev/null 2>&1
+  touch "$C/kbd"
+}
+
 kbd(){
   if [ "$WL" = 1 ]; then
-    if pgrep -x wvkbd-mobintl >/dev/null; then pkill -USR2 -x wvkbd-mobintl
-    else setsid -f wvkbd-mobintl --hidden >/dev/null 2>&1; sleep 0.4; pkill -USR2 -x wvkbd-mobintl; fi
+    if pgrep -x wvkbd-mobintl >/dev/null; then
+      # reaproveita o processo: abrir/fechar fica instantâneo
+      if [ -f "$C/kbd" ]; then
+        pkill -USR1 -x wvkbd-mobintl; rm -f "$C/kbd"   # USR1 = esconde
+      else
+        pkill -USR2 -x wvkbd-mobintl                   # USR2 = mostra
+        touch "$C/kbd"
+      fi
+    else
+      rm -f "$C/kbd"
+      kbd_start
+    fi
   else
     if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl
     else svkbd-mobile-intl -d >/dev/null 2>&1 & fi
   fi
+}
+
+kbdreload(){  # girou a tela ou mudou o tema: recria no tamanho/cor certos
+  [ "$WL" = 1 ] || return 0
+  if [ -f "$C/kbd" ]; then kbd_start; else pkill -x wvkbd-mobintl 2>/dev/null; fi
 }
 
 # ---- apps ----
@@ -164,12 +213,14 @@ wallset(){
   if [ "$W" -gt "$H" ]; then f=$(cat "$HOME/.config/tx/wall-h" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper-land"
   else f=$(cat "$HOME/.config/tx/wall-v" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper"; fi
   if [ "$WL" = 1 ]; then
+    # o Quickshell desenha o fundo (permitindo o fade); aqui só dizemos qual é
+    local mark="$C/wallpaper"
     pkill -x swaybg 2>/dev/null
     if [ -f "$f" ]; then
       [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
-      setsid -f swaybg -i "$f" -m fill >/dev/null 2>&1
+      printf '%s\n' "$f" > "$mark.t" && mv "$mark.t" "$mark"
     else
-      setsid -f swaybg -c "$(tema_base || echo '#191724')" >/dev/null 2>&1
+      : > "$mark.t" && mv "$mark.t" "$mark"
     fi
     return
   fi
@@ -184,6 +235,74 @@ wallcache(){
   [ "${1:-0}" -gt 0 ] || return; a=$(( $1 > $2 ? $1 : $2 )); b=$(( $1 > $2 ? $2 : $1 ))
   for f in "$HOME"/.config/wallpapers-v/*.{jpg,jpeg,png}; do [ -f "$f" ] && wallimg "$f" "$b" "$a" >/dev/null; done
   for f in "$HOME"/.config/wallpapers-h/*.{jpg,jpeg,png}; do [ -f "$f" ] && wallimg "$f" "$a" "$b" >/dev/null; done
+}
+
+wallsearch(){  # wallsearch <termo> -> JSON: resultados SFW com miniaturas locais
+  local q="$*"
+  [ -n "$q" ] || { echo '[]'; return; }
+  mkdir -p "$C/thumbs"
+  python3 - "$q" "$C/thumbs" <<'PY'
+import json, os, sys
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+q, thumbs = sys.argv[1], sys.argv[2]
+UA = {"User-Agent": "tx-home/1.0 (Termux; wallpaper picker)"}
+url = ("https://wallhaven.cc/api/v1/search?q=%s&sorting=relevance&categories=111"
+       "&purity=100&atleast=1080x1080&page=1" % quote(q))
+try:
+    data = json.load(urlopen(Request(url, headers=UA), timeout=25)).get("data", [])
+except Exception:
+    print("[]"); raise SystemExit
+
+itens = []
+for it in data:
+    if it.get("dimension_x", 0) < 1080 or it.get("dimension_y", 0) < 1080:
+        continue
+    itens.append({
+        "id": it["id"], "file": it["path"], "w": it["dimension_x"], "h": it["dimension_y"],
+        "res": it["resolution"], "thumb": os.path.join(thumbs, it["id"] + ".jpg"),
+        "thumb_url": it["thumbs"]["large"],
+    })
+    if len(itens) >= 18:
+        break
+
+def baixar(it):
+    p = it["thumb"]
+    if os.path.exists(p):
+        return p
+    try:
+        with urlopen(Request(it["thumb_url"], headers=UA), timeout=20) as r, open(p + ".t", "wb") as f:
+            f.write(r.read())
+        os.replace(p + ".t", p)
+        return p
+    except Exception:
+        try: os.unlink(p + ".t")
+        except OSError: pass
+        return None
+
+with ThreadPoolExecutor(max_workers=6) as ex:
+    caminhos = list(ex.map(baixar, itens))
+print(json.dumps([{k: v for k, v in it.items() if k != "thumb_url"}
+                  for it, c in zip(itens, caminhos) if c]))
+PY
+}
+
+walldl(){  # walldl <url> <id> [larg] [alt] -> baixa e guarda em wallpapers-v/h
+  local url=$1 id=$2 t="$C/thumbs/dl-$2"
+  case $id in ''|*[!A-Za-z0-9]*) echo "id invalido" >&2; return 1;; esac
+  local ext=jpg; case $url in *.png*) ext=png;; esac
+  curl -fL --max-time 120 -A 'tx-home/1.0' -o "$t.$ext" "$url" || { rm -f "$t.$ext"; echo "falhou" >&2; return 1; }
+  local rw rh
+  read -r rw rh < <( (command -v magick || command -v identify) >/dev/null 2>&1 && \
+    { command -v magick >/dev/null && magick identify -format '%w %h' "$t.$ext" 2>/dev/null || identify -format '%w %h' "$t.$ext" 2>/dev/null; } )
+  if [ -z "${rw:-}" ] || [ -z "${rh:-}" ]; then rm -f "$t.$ext"; echo "imagem invalida" >&2; return 1; fi
+  local dir="$HOME/.config/wallpapers-h"
+  [ "$rh" -gt "$rw" ] && dir="$HOME/.config/wallpapers-v"
+  mkdir -p "$dir"
+  mv "$t.$ext" "$dir/wallhaven-$id.$ext"
+  echo "$dir/wallhaven-$id.$ext"
 }
 
 # ---- barra / sessão ----
@@ -250,9 +369,8 @@ boot(){
       # rodar o exec_once de novo, em vez de tentar subir a barra sem display
       pgrep -f "${PREFIX:-/data/data/com.termux/files/usr}/lib/mango-termux/mango" >/dev/null 2>&1 || exit 0
       bar_start
-      pgrep -x swaybg >/dev/null || wallset
       r=$(screen)
-      [ -n "$old" ] && [ "$r" != "$old" ] && wallset
+      if [ -n "$old" ] && [ "$r" != "$old" ]; then wallset; kbdreload; fi
       old=$r
     done
   else
@@ -270,6 +388,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|wallcache|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|closeall|reload) "$@";;
+  boot|wallset|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdreload|closeall|reload) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

@@ -14,7 +14,7 @@ say "pacotes"
 pkg update -y && pkg install -y x11-repo && apt update -y
 pkg install -y \
   dbus cava quickshell python termux-api libnotify \
-  foot swaybg wayland wayland-protocols xwayland \
+  foot wayland wayland-protocols xwayland \
   pulseaudio papirus-icon-theme ttf-nerd-fonts-symbols fontconfig fontconfig-utils \
   firefox pcmanfm mpv imagemagick jq ripgrep git curl unzip \
   clang make pkg-config pango cairo libxkbcommon
@@ -27,8 +27,28 @@ if ! ls "$HOME"/.fonts/JetBrainsMono/*.ttf >/dev/null 2>&1; then
     && fc-cache -f || echo "AVISO: fonte falhou"
 fi
 
-# wvkbd (teclado virtual Wayland). No Android não há POSIX shm: o patch usa memfd_create.
-if ! command -v wvkbd-mobintl >/dev/null; then
+# compositor mango-termux (backend txwl + renderer AHardwareBuffer) + mmsg:
+# binários prontos no repo; se faltarem, tenta um build local em ~/mango-gpu.
+say "mango-termux (compositor Wayland com GPU)"
+if [ -x "$R/prebuilt/mango" ]; then
+  install -Dm755 "$R/prebuilt/mango" "$PREFIX/lib/mango-termux/mango"
+  install -Dm755 "$R/prebuilt/libwlroots-0.20.so" "$PREFIX/lib/mango-termux/libwlroots-0.20.so"
+  install -Dm755 "$R/prebuilt/libscenefx-0.5.so" "$PREFIX/lib/mango-termux/libscenefx-0.5.so"
+  install -Dm755 "$R/prebuilt/mmsg" "$PREFIX/bin/mmsg"
+elif [ -x "$HOME/mango-gpu/build/mango" ]; then
+  install -Dm755 "$HOME/mango-gpu/build/mango" "$PREFIX/lib/mango-termux/mango"
+  echo "AVISO: usei o build local; as libs (libwlroots/libscenefx) precisam estar em $PREFIX/lib/mango-termux."
+else
+  echo "AVISO: $R/prebuilt/mango não existe."
+  echo "       compile em ~/mango-gpu (build-termux.sh) e copie para $PREFIX/lib/mango-termux/."
+fi
+
+# wvkbd (teclado virtual Wayland). No Android não há POSIX shm: o binário do
+# repo já é o build com o patch memfd_create; sem ele, compila da fonte.
+if [ -x "$R/prebuilt/wvkbd-mobintl" ]; then
+  say "wvkbd-mobintl (binário do repo)"
+  install -Dm755 "$R/prebuilt/wvkbd-mobintl" "$PREFIX/bin/wvkbd-mobintl"
+elif ! command -v wvkbd-mobintl >/dev/null; then
   say "wvkbd-mobintl (compilando)"
   git clone -q --depth 1 https://github.com/jjsullivan5196/wvkbd.git "$T/wvkbd" \
     && git -C "$T/wvkbd" apply "$R/wvkbd/shm-android.patch" \
@@ -36,20 +56,8 @@ if ! command -v wvkbd-mobintl >/dev/null; then
     && install -m755 "$T/wvkbd/wvkbd-mobintl" "$PREFIX/bin/" || echo "AVISO: wvkbd falhou"
 fi
 
-# compositor mango-termux (backend txwl + renderer AHardwareBuffer).
-# Nesta instalação ele já existe; se não, aproveita um build local do mango-gpu.
-if [ ! -x "$PREFIX/lib/mango-termux/mango" ]; then
-  say "mango-termux (instalando)"
-  if [ -x "$HOME/mango-gpu/build/mango" ]; then
-    install -Dm755 "$HOME/mango-gpu/build/mango" "$PREFIX/lib/mango-termux/mango"
-  else
-    echo "AVISO: $PREFIX/lib/mango-termux/mango não existe."
-    echo "       compile em ~/mango-gpu (build-termux.sh) e copie para lá antes de usar o tx-wayland."
-  fi
-fi
-
 say "arquivos (backup do que existir em $B)"
-cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -path "./wvkbd/*" ! -path './.config/wallpaper*' ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
+cd "$R" && find . -type f ! -path './.git/*' ! -path "./svkbd/*" ! -path "./wvkbd/*" ! -path "./prebuilt/*" ! -path "./tools/*" ! -path './.config/wallpaper*' ! -name setup.sh ! -name .gitignore ! -name README.md | while read -r f; do
   f=${f#./}; d=$HOME/$f
   [ -e "$d" ] && { mkdir -p "$B/$(dirname "$f")"; cp -p "$d" "$B/$f"; }
   mkdir -p "$(dirname "$d")"; cp -p "$f" "$d"
@@ -69,4 +77,12 @@ TX_SESSION=wayland "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 TX_SESSION=wayland "$HOME/.local/bin/tx-visual" apply 2>/dev/null
 rmdir "$B" "$HOME/.tx-backup" 2>/dev/null
 rm -rf "$T"
-say "pronto: rode 'tx-wayland' e pressione Home quando a tela Wayland abrir"
+say "pronto!"
+cat <<'FIM'
+
+  No Termux:   tx-wayland
+  No celular:  abra o app tx-home (https://github.com/Cosmic-BitFlip/tx-home)
+               e toque em Home. A tela Wayland abre com a barra e os painéis.
+
+  Se a sessão estiver em X11 e você quiser voltar: printf 'x11\n' > ~/.tx-home/session
+FIM

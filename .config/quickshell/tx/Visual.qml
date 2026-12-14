@@ -25,6 +25,7 @@ Singleton {
   // aparência geral
   property string accent: "rose"     // rose | pine | iris | foam | gold | love
   property int opac: 88              // opacidade da barra e dos painéis (%)
+  property int term_opac: 88         // opacidade do fundo do foot (terminal)
   property int praio: 24             // cantos dos painéis
   property int anim: 160             // duração da animação dos painéis (ms), 0 = sem
   property string trans: "expandir"  // transição de tema: expandir | nenhuma

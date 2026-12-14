@@ -37,7 +37,7 @@ PanelWindow {
   property int    pgRec: 3
   property var    dirs: [{ t: "\uf062", v: "up" }, { t: "\uf063", v: "down" }, { t: "\uf060", v: "left" }, { t: "\uf061", v: "right" }]
   property string vista: "paginas"      // paginas | calendario | config | janela | notif
-  property int    painelAltura: vista === "config" ? 520 : vista === "notif" ? 480 : 340
+  property int    painelAltura: vista === "config" ? 520 : vista === "notif" ? 480 : (cfg.busca || cfg.sub === "wall") ? 560 : 340
   property var    agora: new Date()
   property var    wth: dado(dClima.texto)
   property var    bt: dado(dBat.texto)
@@ -278,6 +278,69 @@ PanelWindow {
   }
 }
 
+  // ---------- papel de parede (fundo animado; o tx-ctl grava ~/.cache/tx/wallpaper) ----------
+  PanelWindow {
+    id: fundo
+    WlrLayershell.namespace: "tx-fundo"
+    WlrLayershell.layer: WlrLayer.Background
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusiveZone: 0
+    focusable: false
+    color: "transparent"
+    mask: Region { item: vazioFundo }   // fundo não intercepta toque
+    Item { id: vazioFundo }
+    property string fonte: ""
+
+    Rectangle { anchors.fill: parent; color: Tema.base }
+
+    Image {                               // imagem antiga: sai em fade
+      id: wpA
+      anchors.fill: parent; fillMode: Image.PreserveAspectCrop
+      asynchronous: true; cache: true; opacity: 0
+    }
+    Image {                               // imagem nova: entra em fade + leve zoom
+      id: wpB
+      anchors.fill: parent; fillMode: Image.PreserveAspectCrop
+      asynchronous: true; cache: true; opacity: 0
+      transformOrigin: Item.Center
+    }
+
+    ParallelAnimation {
+      id: fade
+      NumberAnimation { target: wpA; property: "opacity"; to: 0; duration: 650; easing.type: Easing.InOutQuad }
+      NumberAnimation { target: wpB; property: "opacity"; to: 1; duration: 650; easing.type: Easing.OutCubic }
+      NumberAnimation { target: wpB; property: "scale"; from: 1.045; to: 1; duration: 950; easing.type: Easing.OutCubic }
+      onFinished: { wpA.source = wpB.source; wpA.opacity = 1; wpB.opacity = 0; wpB.scale = 1 }
+    }
+
+    function trocar(p) {
+      var u = String(p || "").trim()
+      if (u !== "" && u.indexOf("://") < 0) u = "file://" + u
+      if (u === fonte) return
+      fonte = u
+      if (u === "") {                     // sem wallpaper: fica só a cor do tema
+        fade.stop(); wpA.source = ""; wpB.source = ""; wpA.opacity = 0; wpB.opacity = 0
+        return
+      }
+      if (wpA.source === "") {            // primeira imagem: sem animação
+        wpA.source = u; wpA.opacity = 1; wpB.opacity = 0
+        return
+      }
+      wpB.source = u; wpB.opacity = 0; wpB.scale = 1.045
+      fade.restart()
+    }
+
+    FileView {                          // vigia o marcador que o tx-ctl wallset grava
+      id: pWall
+      path: Quickshell.env("HOME") + "/.cache/tx/wallpaper"
+      watchChanges: true
+      printErrors: false
+      onLoaded: fundo.trocar(text())
+      onTextChanged: fundo.trocar(text())
+    }
+  }
+
   IpcHandler {                         // chamado pelo tx-ctl volstep (teclas de volume)
     target: "vol"
     function mostrar(p: int): void { bar.volPop = p; dVol.texto = String(p); bar.volVisivel = true; volTimer.restart() }
@@ -288,6 +351,14 @@ PanelWindow {
     function fechar(): void { bar.aberto = false; bar.appsAberto = false }
     function config(): void { bar.mostrar("config") }
     function tema(): void { Tema.recarregar() }
+    // abre o seletor de wallpapers (uso: quickshell ipc call panel walltab)
+    function walltab(): void { bar.vista = "config"; bar.aberto = true; cfg.sub = "wall"; cfg.busca = false }
+    // abre o seletor já na busca do wallhaven (uso: quickshell ipc call panel wall "cidade")
+    function wall(q: string): void {
+      bar.vista = "config"; bar.aberto = true; cfg.sub = "wall"; cfg.busca = true
+      campoBusca.text = q
+      cfg.pesquisar()
+    }
   }
   Timer { id: volTimer; interval: 1600; onTriggered: bar.volVisivel = false }
 
@@ -295,12 +366,13 @@ PanelWindow {
     id: janelaPainel
     WlrLayershell.namespace: "tx-painel"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: (bar.aberto && cfg.sub === "barra") ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: (bar.aberto && (cfg.sub === "barra" || cfg.busca)) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     anchors { top: Visual.pos !== "base"; bottom: Visual.pos === "base"; left: true; right: true }
-    margins { top: Visual.pos !== "base" ? bar.altura + 8 : 0; bottom: Visual.pos === "base" ? bar.altura + 8 : 0; left: 8; right: 8 }
+    // a camada overlay ja e deslocada pela zona exclusiva da barra: margem 0 encosta nela
+    margins { top: 0; bottom: 0; left: Visual.margem; right: Visual.margem }
     implicitHeight: 560
     exclusiveZone: 0
-    focusable: bar.aberto && cfg.sub === "barra"
+    focusable: bar.aberto && (cfg.sub === "barra" || cfg.busca)
     visible: bar.aberto || cx.opacity > 0 || bar.volVisivel || nt.mostrando
     color: "transparent"
     // só a área visível recebe toque (painel aberto, popup de volume ou cartões)
@@ -548,7 +620,45 @@ PanelWindow {
       anchors.fill: parent; anchors.margins: 14
       property string sub: ""      // "" = menu | tiling | wall | sessao | tema | barra | aparencia | comp
       property string armado: ""   // botão perigoso esperando o segundo toque
+      property bool   busca: false // painel de busca do wallhaven
+      property var    achados: []
+      property string status: ""
+      property string buscaDica: ""
       Timer { id: rearma; interval: 3000; onTriggered: cfg.armado = "" }
+
+      function pesquisar() {
+        var q = campoBusca.text.trim()
+        if (q === "") return
+        achados = []; status = "procurando “" + q + "”..."; buscaDica = ""
+        pBusca.command = ["tx-ctl", "wallsearch", q]
+        pBusca.running = true
+      }
+      function baixar(m) {
+        status = "baixando " + m.res + "... (o wallpaper entra na pasta certa)"
+        pDl.command = ["tx-ctl", "walldl", m.file, m.id, String(m.w), String(m.h)]
+        pDl.running = true
+      }
+      Process {
+        id: pBusca
+        command: ["tx-ctl", "wallsearch", ""]
+        stdout: StdioCollector {
+          onStreamFinished: {
+            try { cfg.achados = JSON.parse(text) } catch (e) { cfg.achados = [] }
+            cfg.status = cfg.achados.length ? cfg.achados.length + " wallpapers (toque para baixar)" : "nada encontrado"
+            cfg.buscaDica = cfg.achados.length ? "" : "Tente outras palavras. Só resultados SFW, com pelo menos 1080 px no menor lado."
+          }
+        }
+      }
+      Process {
+        id: pDl
+        command: ["tx-ctl", "walldl", "", "", "0", "0"]
+        stdout: StdioCollector {
+          onStreamFinished: {
+            var p = text.trim()
+            cfg.status = p.indexOf("/") === 0 ? "salvo em " + p.substring(p.lastIndexOf("/") + 1) : "não foi possível baixar"
+          }
+        }
+      }
       Pagina { visible: cfg.sub === "barra"
         Escolha { titulo: "posição (a barra reinicia ao tocar)"; chave: "pos"; atual: Visual.pos
           opcoes: [{ t: "\uf077  topo", v: "topo" }, { t: "\uf078  base", v: "base" }] }
@@ -601,6 +711,8 @@ PanelWindow {
           opcoes: [{ t: "rose", v: "rose", c: Tema.rose }, { t: "pine", v: "pine", c: Tema.pine }, { t: "iris", v: "iris", c: Tema.iris }, { t: "foam", v: "foam", c: Tema.foam }, { t: "gold", v: "gold", c: Tema.gold }, { t: "love", v: "love", c: Tema.love }] }
         Escolha { titulo: "opacidade da barra e dos painéis"; chave: "opac"; atual: Visual.opac
           opcoes: [{ t: "100%", v: 100 }, { t: "88%", v: 88 }, { t: "75%", v: 75 }, { t: "60%", v: 60 }] }
+        Escolha { titulo: "opacidade do terminal (foot)"; chave: "term_opac"; atual: Visual.term_opac
+          opcoes: [{ t: "100%", v: 100 }, { t: "92%", v: 92 }, { t: "85%", v: 85 }, { t: "75%", v: 75 }, { t: "60%", v: 60 }] }
         Escolha { titulo: "cantos dos painéis"; chave: "praio"; atual: Visual.praio
           opcoes: [{ t: "retos", v: 4 }, { t: "médios", v: 16 }, { t: "redondos", v: 24 }, { t: "bem redondos", v: 34 }] }
         Escolha { titulo: "animação dos painéis"; chave: "anim"; atual: Visual.anim
@@ -710,11 +822,71 @@ PanelWindow {
           }
         }
       }
-      Column { visible: cfg.sub === "wall"; anchors.top: cabCfg.bottom; anchors.topMargin: 8; width: parent.width; spacing: 8
-        Txt { text: "\uf10b  retrato"; color: bar.cSub; font.pixelSize: 16 }
+      Pagina { visible: cfg.sub === "wall"
+        Row { spacing: 8; width: parent.width - 4
+          Txt { text: "\uf10b  retrato"; color: bar.cSub; font.pixelSize: 16; anchors.verticalCenter: parent.verticalCenter }
+          Item { width: parent.width - 260; height: 1 }
+          Txt { text: "buscar no wallhaven"; color: bar.cMudo; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+          Icone { glifo: "\uf002"; largura: 54; alto: 42; tamanho: 18; fundo: bar.cCartao
+            onToque: { cfg.busca = true; Qt.callLater(function () { campoBusca.forceActiveFocus() }) } }
+        }
         Tira { width: parent.width; pasta: "wallpapers-v"; destino: "v" }
         Txt { text: "\uf108  paisagem"; color: bar.cSub; font.pixelSize: 16 }
         Tira { width: parent.width; pasta: "wallpapers-h"; destino: "h"; larg: 190; alt: 110 }
+      }
+
+      // busca no wallhaven.cc: o tx-ctl baixa, detecta o ratio e guarda na pasta certa
+      Rectangle {
+        id: busca
+        visible: cfg.busca
+        z: 60
+        anchors.fill: parent; anchors.margins: 4
+        radius: 18; color: bar.cFundo; border.width: 2; border.color: bar.cCartao
+        Column {
+          anchors.fill: parent; anchors.margins: 12; spacing: 10
+          Row {
+            spacing: 8; width: parent.width
+            Rectangle {
+              width: parent.width - 124; height: 50; radius: 14; color: bar.cCartao
+              TextInput {
+                id: campoBusca
+                anchors.fill: parent; anchors.margins: 12
+                color: bar.cTexto; font.family: bar.fonte; font.pixelSize: 18
+                selectByMouse: true; focus: cfg.busca; clip: true
+                onAccepted: cfg.pesquisar()
+                Keys.onEscapePressed: cfg.busca = false
+              }
+              Txt { visible: campoBusca.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter
+                text: "o que você procura? (floresta, cidade, anime...)"; color: bar.cMudo; font.pixelSize: 15 }
+            }
+            Icone { glifo: "\uf002"; largura: 56; alto: 50; tamanho: 20; fundo: bar.cCartao; onToque: cfg.pesquisar() }
+            Icone { glifo: "\uf00c"; largura: 56; alto: 50; tamanho: 20; fundo: bar.cCartao; onToque: cfg.busca = false }
+          }
+          Txt { width: parent.width; height: 20; color: cfg.achados.length ? bar.cSub : bar.cMudo
+            font.pixelSize: 14; elide: Text.ElideRight; text: cfg.status }
+          Item {
+            width: parent.width; height: parent.height - 90
+            GridView {
+              id: grade
+              anchors.fill: parent
+              cellWidth: Math.floor(width / 3); cellHeight: 196
+              clip: true; model: cfg.achados
+              delegate: Rectangle {
+                required property var modelData
+                width: grade.cellWidth - 8; height: 188; radius: 14; color: bar.cCartao
+                Image { anchors.fill: parent; anchors.margins: 3; source: "file://" + modelData.thumb
+                  fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: 300; sourceSize.height: 360 }
+                Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                  height: 26; radius: 12; color: Qt.rgba(0, 0, 0, 0.55)
+                  Txt { anchors.centerIn: parent; text: modelData.res; font.pixelSize: 13 } }
+                MouseArea { anchors.fill: parent; onClicked: cfg.baixar(modelData) }
+              }
+            }
+            Txt { visible: cfg.achados.length === 0; anchors.centerIn: parent; width: parent.width - 40
+              horizontalAlignment: Text.AlignHCenter; color: bar.cMudo; font.pixelSize: 14
+              wrapMode: Text.Wrap; text: cfg.buscaDica }
+          }
+        }
       }
       Grid { visible: cfg.sub === "sessao"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; columns: 2; spacing: 10
         Icone { glifo: "\uf120  abrir Termux"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
@@ -747,7 +919,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: janelaApps.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     anchors { top: true; left: true; right: true }
-    margins { top: bar.altura + 8; left: 8; right: 8 }
+    margins { top: 0; left: Visual.margem; right: Visual.margem }
     implicitHeight: 700
     exclusiveZone: 0
     focusable: true
