@@ -103,7 +103,7 @@ void wlr_cursor_set_xcursor(void *cur, void *mgr, const char *name) {
     void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");
     if (mgr) cur_mgr = mgr;
     if (!cur_in && !getenv("TX_COMPOSITOR_CURSOR")) name = "left_ptr";
-    f(cur, mgr, name);
+    int was = cur_in; cur_in = 1; f(cur, mgr, name); cur_in = was;
 }
 void wlr_cursor_set_surface(void *cur, void *surf, int32_t hx, int32_t hy) {
     void (*f)(void *, void *, int32_t, int32_t) = sym("wlr_cursor_set_surface");
