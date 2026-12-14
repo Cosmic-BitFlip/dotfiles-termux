@@ -129,13 +129,14 @@ build_src(){
   git clone -q --depth 1 --branch "$3" "$2" "$T/$1" || return 1
   # o Android nao tem /tmp gravavel
   grep -rl '"/tmp/' "$T/$1" --include='*.c' 2>/dev/null | xargs -r sed -i "s#\"/tmp/#\"$PREFIX/tmp/#g"
-  meson setup "$T/$1/build" "$T/$1" --prefix="$PREFIX" --libdir=lib --buildtype=release >"$T/$1.log" 2>&1 \
+  meson setup "$T/$1/build" "$T/$1" --prefix="$PREFIX" --libdir=lib --buildtype=release "${@:4}" >"$T/$1.log" 2>&1 \
     && ninja -C "$T/$1/build" install >>"$T/$1.log" 2>&1 \
     || { tail -25 "$T/$1.log"; return 1; }
 }
 if ! command -v wl-copy >/dev/null || ! command -v wtype >/dev/null; then
   command -v wayland-scanner >/dev/null || build_src wayland-scanner https://gitlab.freedesktop.org/wayland/wayland.git \
-    "$(pkg-config --modversion wayland-client)" || echo "AVISO: sem wayland-scanner"
+    "$(pkg-config --modversion wayland-client)" \
+    -Dlibraries=false -Dtests=false -Ddocumentation=false -Ddtd_validation=false || echo "AVISO: sem wayland-scanner"
 fi
 command -v wl-copy >/dev/null || build_src wl-clipboard https://github.com/bugaevc/wl-clipboard.git v2.2.1 || echo "AVISO: wl-clipboard falhou"
 command -v wtype >/dev/null || build_src wtype https://github.com/atx/wtype.git v0.4 || echo "AVISO: wtype falhou"
