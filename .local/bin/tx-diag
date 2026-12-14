@@ -1,0 +1,17 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# coleta diagnostico (cursor + menu de tiling) e copia para a area de transferencia
+P="${PREFIX:-/data/data/com.termux/files/usr}"
+S=$(ls "$P"/tmp/mango-*.sock 2>/dev/null | head -1)
+{
+echo "== mango/shim"; pgrep -af lib/mango-termux/mango | head -2
+tr '\0' '\n' < /proc/$(pgrep -f lib/mango-termux/mango | head -1)/environ 2>/dev/null | grep -E 'LD_PRELOAD|XCURSOR|WLR_|MANGO'
+echo "== simbolos do shim"; for s in wlr_output_init wlr_cursor_set_xcursor wlr_cursor_unset_image; do grep -qa $s "$P/lib/mango-termux/libtxshim.so" && echo "ok $s" || echo "FALTA $s"; done
+echo "== mango importa (cursor/output)"; strings -a "$P/lib/mango-termux/mango" 2>/dev/null | grep -E '^wlr_(cursor_set|cursor_unset|output_schedule|output_cursor|scene_output_commit|output_init)' | sort -u | head -20
+echo "== mmsg"; mmsg --help 2>&1 | head -15
+echo "== layout atual / teste"; MANGO_INSTANCE_SIGNATURE=$S mmsg get all-monitors 2>&1 | head -c 600; echo
+for l in grid tile; do echo "-- setlayout,$l:"; MANGO_INSTANCE_SIGNATURE=$S timeout 3 mmsg dispatch setlayout,$l 2>&1; echo "rc=$?"; done
+echo "== dispatch.log"; tail -n 8 ~/.tx-home/dispatch.log 2>/dev/null
+echo "== txshim (precisa TX_DEBUG=1)"; grep -E 'txshim: (kick|cursor)' ~/.tx-home/wayland.log | tail -5
+echo "== qs.log"; tail -n 5 ~/.tx-home/qs.log 2>/dev/null
+} 2>&1 | tee "${TMPDIR:-$P/tmp}/tx-diag.txt"
+termux-clipboard-set < "${TMPDIR:-$P/tmp}/tx-diag.txt"

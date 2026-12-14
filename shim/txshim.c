@@ -93,7 +93,7 @@ void wlr_pointer_init(void *p, const void *impl, const char *name) {
  * Desligar: TX_COMPOSITOR_CURSOR=1 (comportamento normal). */
 /* O cursor e desenhado por software no frame do compositor; sem dano na saida o frame nao
  * e refeito e a seta so aparece onde algo anima (painel). Pedimos um frame a cada mudanca. */
-static void *out_main;
+static void *out_main, *cur_mgr;
 void wlr_output_init(void *o, void *backend, const void *impl, void *loop, const void *state) {
     void (*f)(void *, void *, const void *, void *, const void *) = sym("wlr_output_init");
     f(o, backend, impl, loop, state);
@@ -101,9 +101,10 @@ void wlr_output_init(void *o, void *backend, const void *impl, void *loop, const
 }
 static void kick(void) {
     void (*f)(void *) = sym("wlr_output_schedule_frame");
+    static int n;
+    if (dbg && (n++ % 40) == 0) fprintf(stderr, "txshim: kick #%d out=%p f=%p mgr=%p\n", n, out_main, (void *)f, cur_mgr);
     if (f && out_main) f(out_main);
 }
-static void *cur_mgr;
 static int cur_in;
 static int cur_fixed(void *cur) {
     void (*f)(void *, void *, const char *) = sym("wlr_cursor_set_xcursor");

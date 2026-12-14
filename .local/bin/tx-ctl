@@ -362,7 +362,10 @@ dispatch(){
   local s; s=$(sig)
   [ -n "$s" ] || return 0
   [ "$1" = "dispatch" ] && shift
-  MANGO_INSTANCE_SIGNATURE="$s" timeout 3 mmsg dispatch "$@" >/dev/null 2>&1
+  local o rc; o=$(MANGO_INSTANCE_SIGNATURE="$s" timeout 3 mmsg dispatch "$@" 2>&1); rc=$?
+  mkdir -p "$HOME/.tx-home"; echo "$(date +%T) rc=$rc dispatch $* :: $o" >> "$HOME/.tx-home/dispatch.log"
+  [ "$(stat -c %s "$HOME/.tx-home/dispatch.log" 2>/dev/null || echo 0)" -gt 50000 ] && tail -n 50 "$HOME/.tx-home/dispatch.log" > "$HOME/.tx-home/dispatch.log.t" && mv "$HOME/.tx-home/dispatch.log.t" "$HOME/.tx-home/dispatch.log"
+  return $rc
 }
 
 bar_start(){
