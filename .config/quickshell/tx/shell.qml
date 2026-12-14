@@ -962,12 +962,3 @@ PanelWindow {
     }
   }
 }
-
-// Spacemaker para teclado: reserva espaço quando o teclado está aberto
-// A altura é lida de arquivos escritos por tx-ctl ao abrir/fechar o teclado
-Rectangle {
-  anchors.fill: parent
-  exclusiveZone: parseInt( fileReadString( "$C/kbd-height" ) || '0' )
-  visible: fileReadString( "$C/kbd-open" ) === 'true' || localStorage.getItem('kbdOpen') === 'true'
-  color: "transparent"
-}
