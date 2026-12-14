@@ -218,9 +218,12 @@ wallimg(){  # wallimg <arquivo> <larg> <alt> -> imprime o caminho a usar
   echo "$c"
 }
 wallset(){
-  local g f W H
+  local g f W H alvo=$1
   g=$(screen); set -- $g; W=${1:-0}; H=${2:-0}
-  if [ "$W" -gt "$H" ]; then f=$(cat "$HOME/.config/tx/wall-h" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper-land"
+  # com um arquivo explicito (toque na tira) ele vale para a tela atual,
+  # mesmo que seja da outra orientacao; girar depois volta a escolher wall-v/h
+  if [ -n "$alvo" ]; then f=$alvo
+  elif [ "$W" -gt "$H" ]; then f=$(cat "$HOME/.config/tx/wall-h" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper-land"
   else f=$(cat "$HOME/.config/tx/wall-v" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper"; fi
   if [ "$WL" = 1 ]; then
     # o Quickshell desenha o fundo (permitindo o fade); aqui só dizemos qual é

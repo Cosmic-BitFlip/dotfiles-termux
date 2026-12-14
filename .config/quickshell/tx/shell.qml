@@ -95,7 +95,7 @@ PanelWindow {
   function hora() { return Qt.formatTime(agora, Visual.relogio === "12h" ? "h:mm AP" : Visual.relogio === "seg" ? "HH:mm:ss" : "HH:mm") }
   function irTag(n) { Quickshell.execDetached([bar.mmsg, "dispatch", "view," + n + ",0"]) }
   function aplicarWallpaper(arquivo, destino) {
-    Quickshell.execDetached(["sh", "-c", 'mkdir -p "$HOME/.config/tx" && echo "$1" > "$HOME/.config/tx/wall-$2" && tx-ctl wallset', "sh", arquivo, destino])
+    Quickshell.execDetached(["sh", "-c", 'mkdir -p "$HOME/.config/tx" && echo "$1" > "$HOME/.config/tx/wall-$2" && tx-ctl wallset "$1"', "sh", arquivo, destino])
   }
 
   // ---------- componentes reutilizáveis ----------
@@ -341,6 +341,9 @@ PanelWindow {
       onLoaded: fundo.trocar(text())
       onTextChanged: fundo.trocar(text())
     }
+    // o inotify do Quickshell nao dispara em todo Android/Termux; reler o
+    // marcador (71 bytes) de vez em quando garante que o wallpaper troque
+    Timer { interval: 400; running: true; repeat: true; onTriggered: pWall.reload() }
   }
 
   IpcHandler {                         // chamado pelo tx-ctl volstep (teclas de volume)

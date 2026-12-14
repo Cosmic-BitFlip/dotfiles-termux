@@ -31,7 +31,7 @@ binários prontos de `prebuilt/`:
 | --- | --- |
 | `mango` + `libwlroots`/`libscenefx` | `$PREFIX/lib/mango-termux/` |
 | `mmsg` (IPC do compositor) | `$PREFIX/bin/` |
-| `wvkbd-mobintl` (teclado, patch memfd) | `$PREFIX/bin/` |
+| `wvkbd-mobintl` (teclado, layout do svkbd + patch memfd) | `$PREFIX/bin/` |
 
 Ele também copia as configurações para `~/.config`, cria os atalhos em
 `$PREFIX/bin` (`tx-ctl`, `tx-tema`, `tx-visual`, `tx-wayland`, ...) e gera o
@@ -41,12 +41,14 @@ tema/efeitos. Nada existente é perdido: o que já existir vai para
 ## O que tem na barra
 
 - **Workspaces** (pílulas/pontos/números — Ajustes › Barra).
-- **Teclado**: o ícone de teclado abre/fecha o wvkbd na hora (ele fica vivo
-  escondido entre um toque e outro). O tamanho acompanha a tela (~1/3), a
-  fonte e as cores vêm do tema.
+- **Teclado**: cópia do svkbd no wvkbd (5 fileiras, teclas chapadas, fonte
+  DejaVu Sans Bold 22px). O ícone abre/fecha na hora (o processo fica vivo
+  escondido) e a busca do Wallhaven abre o teclado sozinha. O tamanho acompanha
+  a tela (~1/3) e as cores vêm do tema.
 - **Papel de parede**: Ajustes › Wallpaper mostra as pastas
-  `~/.config/wallpapers-v` (retrato) e `wallpapers-h` (paisagem). A troca tem
-  fade suave e a rotação escolhe a pasta certa automaticamente.
+  `~/.config/wallpapers-v` (retrato) e `wallpapers-h` (paisagem). Tocar em
+  qualquer miniatura aplica na hora (mesmo da outra orientação), com fade
+  suave; ao girar a tela ele volta para a pasta da orientação atual.
 - **Buscar no Wallhaven**: no topo da aba Wallpaper. Busca SFW, mostra
   miniaturas e baixa a imagem com o ratio detectado para a pasta correta.
 - **Tema**: troca a paleta (barra, painéis, foot, teclado e bordas do mango) ao
@@ -68,10 +70,13 @@ ajuste de opacidade (Ajustes › Aparência › opacidade do terminal).
 tx-wayland            # sobe o compositor (espera a tela Wayland do app)
 tx-wayland --restart  # reinicia o compositor
 tx-ctl wallset        # reaplica o wallpaper da orientação atual
+tx-ctl wallset FOTO   # aplica FOTO agora (o toque na tira usa isso)
 tx-ctl wallcache      # pré-gera as versões recortadas dos wallpapers
 tx-ctl wallsearch rio # resultados do wallhaven em JSON
 tx-ctl walldl URL ID  # baixa e guarda na pasta certa
 tx-ctl kbd            # abre/fecha o teclado
+tx-ctl kbdshow        # só mostra (usado ao abrir a busca)
+tx-ctl kbdhide        # só esconde (sem matar o processo)
 tx-ctl kbdreload      # recria o teclado (rotação/tema)
 tx-tema gen           # regenera tema, cores do mango, foot e teclado
 tx-visual apply       # reaplica efeitos/cores do compositor
