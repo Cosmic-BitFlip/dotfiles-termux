@@ -97,6 +97,9 @@ chmod +x "$HOME/.tx-start.sh" "$HOME"/.local/bin/tx-* 2>/dev/null
 for f in "$HOME"/.local/bin/tx-* "$HOME/.local/bin/mango-gpu"; do
   [ -e "$f" ] && ln -sf "$f" "$PREFIX/bin/$(basename "$f")"
 done
+# variáveis de toque do Firefox também nos shells do Termux
+mkdir -p "$PREFIX/etc/profile.d"
+echo 'export MOZ_USE_XINPUT2=1' > "$PREFIX/etc/profile.d/tx-mango.sh"
 # Firefox: ajustes de toque para a tela do aparelho. Aplica nos perfis que ja
 # existem; quem ainda nao abriu o Firefox roda "tx-firefox" depois.
 say "Firefox (ajustes de toque)"

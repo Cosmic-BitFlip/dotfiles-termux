@@ -31,9 +31,15 @@ pgrep -f 'dbus-daemon.*tx-bus' >/dev/null 2>&1 || {
 }
 
 if [ "${1:-}" = "--stop" ]; then
-    if pkill -f "$MANGOPROG" 2>/dev/null; then echo "mango encerrado"; else echo "mango nao estava rodando"; fi
+    touch "$HOME/.tx-home/wayland-stopped"
+if pkill -f "$MANGOPROG" 2>/dev/null; then echo "mango encerrado"; else echo "mango nao estava rodando"; fi
     exit 0
 fi
+rm -f "$HOME/.tx-home/wayland-stopped"
+# só uma instância iniciando o mango por vez (app e terminal podem chamar juntos)
+exec 9>"$HOME/.tx-home/wayland.lock"
+flock -n 9 || { echo "outro tx-wayland ja esta iniciando o mango"; exit 0; }
+export MOZ_ENABLE_WAYLAND=1 MOZ_USE_XINPUT2=1
 if [ "${1:-}" = "--restart" ]; then
     pkill -f "$MANGOPROG" 2>/dev/null; sleep 0.5
     shift
@@ -86,7 +92,9 @@ echo "Host detectado. Iniciando mango (GPU AHardwareBuffer)..."
 # a barra do X11 (se ainda estava no ar) não serve no Wayland; o tx-ctl boot
 # do compositor sobe a barra layer-shell em seguida
 pkill -x quickshell 2>/dev/null
-nohup "$HOME/.local/bin/mango-gpu" "$@" > "$LOG" 2>&1 &
+# sockets velhos de um mango morto confundem o tx-ctl
+rm -f "$RUNDIR"/mango-*.sock
+nohup "$HOME/.local/bin/mango-gpu" "$@" > "$LOG" 2>&1 9>&- &
 PID=$!
 sleep 1.5
 if kill -0 "$PID" 2>/dev/null; then

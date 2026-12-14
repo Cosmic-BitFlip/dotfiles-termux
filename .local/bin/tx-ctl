@@ -399,9 +399,10 @@ boot(){
     dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork 2>/dev/null
   }
   tx-tema gen 2>/dev/null
-  timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1" 2>/dev/null; }
+( timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; } ) >/dev/null 2>&1 &
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
   if [ "$WL" = 1 ]; then
+    bar_start   # barra primeiro; efeitos e wallpaper vêm depois
     tx-visual apply 2>/dev/null
     reload_mango
     wallset
