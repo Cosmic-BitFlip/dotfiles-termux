@@ -1,6 +1,6 @@
 /* libtxshim: LD_PRELOAD no mango. O backend txwl (sem fonte) so cria ponteiro e teclado;
  * aqui interceptamos as mensagens do app para dar wl_touch real, scroll e teclas evdev.
- * O toque usa o proprio mango para o hit-test: a mensagem vira "mover ponteiro" e a
+ * O toque usa o proprio mango para o hit-test: o shim move o ponteiro e a
  * superficie focada (com coords locais) recebe o wl_touch. Log: TX_DEBUG=1. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -30,10 +30,11 @@ static void *sym(const char *n) {
 static void *seat, *display, *kbd;
 static void *foc;                 /* superficie sob o ponteiro */
 static double fsx, fsy;
-static unsigned stamp;
 static struct { int on; double ox, oy; } pt[256];
-static struct { int pending, id; double x, y; unsigned stamp; } down;
 static int dbg;
+static char *ptr;            /* struct wlr_pointer do backend txwl */
+static double bw, bh;        /* tamanho do buffer (vem do HELLO do app) */
+static int bdown = -1;       /* dedo que o backend considera apertado */
 
 #define LOG(...) do { if (dbg) { fprintf(stderr, "txshim: " __VA_ARGS__); fputc('\n', stderr); } } while (0)
 
@@ -79,21 +80,27 @@ void wlr_keyboard_init(void *k, const void *impl, const char *name) {
     if (!kbd || (name && !strcmp(name, "txwl-keyboard"))) kbd = k;
 }
 
+void wlr_pointer_init(void *p, const void *impl, const char *name) {
+    void (*f)(void *, const void *, const char *) = sym("wlr_pointer_init");
+    f(p, impl, name);
+    if (!ptr || (name && !strcmp(name, "txwl-pointer"))) ptr = p;
+}
+
 void wlr_seat_pointer_notify_enter(void *s, void *surface, double sx, double sy) {
     void (*f)(void *, void *, double, double) = sym("wlr_seat_pointer_notify_enter");
-    foc = surface; fsx = sx; fsy = sy; stamp++;
+    foc = surface; fsx = sx; fsy = sy;
     f(s, surface, sx, sy);
 }
 
 void wlr_seat_pointer_notify_motion(void *s, uint32_t t, double sx, double sy) {
     void (*f)(void *, uint32_t, double, double) = sym("wlr_seat_pointer_notify_motion");
-    fsx = sx; fsy = sy; stamp++;
+    fsx = sx; fsy = sy;
     f(s, t, sx, sy);
 }
 
 void wlr_seat_pointer_notify_clear_focus(void *s) {
     void (*f)(void *) = sym("wlr_seat_pointer_notify_clear_focus");
-    foc = NULL; stamp++;
+    foc = NULL;
     f(s);
 }
 
@@ -104,57 +111,64 @@ static void frame(void) {
     f(seat);
 }
 
-/* roda depois que o mango processou o movimento */
-static void flush_down(void) {
-    if (!down.pending) return;
-    down.pending = 0;
-    static int miss;
-    if (down.stamp == stamp) {
-        /* o backend ignorou o "mover": avisa o app para voltar ao modo ponteiro */
-        fprintf(stderr, "txshim: o backend nao moveu o ponteiro antes do down\n");
-        if (++miss == 3) flag("direct.fail");
-        return;
-    }
-    miss = 0;
-    if (!foc) { LOG("down sem superficie"); return; }
-    uint32_t (*f)(void *, void *, uint32_t, int32_t, double, double) = sym("wlr_seat_touch_notify_down");
-    f(seat, foc, now(), down.id, fsx, fsy);
-    frame();
-    pt[down.id].on = 1;
-    pt[down.id].ox = down.x - fsx;
-    pt[down.id].oy = down.y - fsy;
-    LOG("down id=%d %.0f,%.0f", down.id, fsx, fsy);
+/* O backend txwl ignora "mover" sem um "down" antes. Aqui movemos o cursor emitindo os
+ * mesmos sinais que ele emite (offsets de struct wlr_pointer no wlroots 0.20). O mango
+ * processa na hora, entao foc/fsx/fsy ja estao certos quando a funcao volta. */
+static int move_to(double x, double y) {
+    if (!ptr || bw <= 0 || bh <= 0) return 0;
+    void (*emit)(void *, void *) = sym("wl_signal_emit_mutable");
+    struct { void *pointer; uint32_t time_msec; double x, y; } ev = {ptr, now(), x / bw, y / bh};
+    emit(ptr + 144, &ev);  /* events.motion_absolute */
+    emit(ptr + 192, ptr);  /* events.frame */
+    return 1;
 }
 
-static void idle(void *d) { (void)d; flush_down(); }
+static void touch_up(int id) {
+    uint32_t (*f)(void *, uint32_t, int32_t) = sym("wlr_seat_touch_notify_up");
+    f(seat, now(), id);
+    pt[id].on = 0;
+}
+
+static void key(uint32_t code, int pressed) {
+    void (*f)(void *, struct key_event *) = sym("wlr_keyboard_notify_key");
+    struct key_event ev = {now(), code, true, pressed};
+    f(kbd, &ev);
+}
 
 /* devolve 1 se a mensagem deve ser trocada por uma inofensiva */
 static int handle(Msg *m) {
+    if (m->type == 0) { bw = m->a; bh = m->b; bdown = -1; return 0; }
     if (!seat) return 0;
-    if (m->type == 3 && (m->a & 0x80000000u)) {
+    if (m->type == 3) {
         int action = m->a & 0xff, id = (m->a >> 8) & 0xff;
         double x = m->b & 0xffff, y = m->b >> 16;
-        if (action == 0) {
-            down.pending = 1;
-            down.id = id;
-            down.x = x;
-            down.y = y;
-            down.stamp = stamp;
-            void *(*loop)(void *) = sym("wl_display_get_event_loop");
-            void *(*add)(void *, void (*)(void *), void *) = sym("wl_event_loop_add_idle");
-            add(loop(display), idle, NULL);
-            m->a = 2 | (id << 8); /* segue como "mover ponteiro" */
+        if (!(m->a & 0x80000000u)) { /* modos de ponteiro */
+            int rid = m->a >> 8;
+            if (action == 0) { if (bdown < 0) bdown = rid; return 0; }
+            if (rid == bdown) { if (action == 1) bdown = -1; return 0; }
+            if (action == 2) return move_to(x, y);
             return 0;
         }
-        if (pt[id].on) {
+        if (action == 0) {
+            if (pt[id].on) { touch_up(id); frame(); }
+            if (!move_to(x, y)) {
+                fprintf(stderr, "txshim: ponteiro do backend nao capturado\n");
+                flag("direct.fail");
+                return 1;
+            }
+            if (!foc) { LOG("down sem superficie"); return 1; }
+            uint32_t (*f)(void *, void *, uint32_t, int32_t, double, double) = sym("wlr_seat_touch_notify_down");
+            f(seat, foc, now(), id, fsx, fsy);
+            pt[id].on = 1;
+            pt[id].ox = x - fsx;
+            pt[id].oy = y - fsy;
+            frame();
+            LOG("down id=%d %.0f,%.0f", id, fsx, fsy);
+        } else if (pt[id].on) {
             if (action == 2) {
                 void (*f)(void *, uint32_t, int32_t, double, double) = sym("wlr_seat_touch_notify_motion");
                 f(seat, now(), id, x - pt[id].ox, y - pt[id].oy);
-            } else {
-                uint32_t (*f)(void *, uint32_t, int32_t) = sym("wlr_seat_touch_notify_up");
-                f(seat, now(), id);
-                pt[id].on = 0;
-            }
+            } else touch_up(id);
             frame();
         }
         return 1;
@@ -167,11 +181,7 @@ static int handle(Msg *m) {
             void (*pf)(void *) = sym("wlr_seat_pointer_notify_frame");
             f(seat, now(), code, pressed);
             pf(seat);
-        } else if (kbd) {
-            void (*f)(void *, struct key_event *) = sym("wlr_keyboard_notify_key");
-            struct key_event ev = {now(), code, true, pressed};
-            f(kbd, &ev);
-        }
+        } else if (kbd) key(code, pressed);
         LOG("tecla/botao %u %d", code, pressed);
         return 1;
     }
@@ -179,6 +189,15 @@ static int handle(Msg *m) {
         int16_t dx = (int16_t)(m->a & 0xffff), dy = (int16_t)(m->a >> 16);
         void (*f)(void *, uint32_t, int, double, int32_t, int, int) = sym("wlr_seat_pointer_notify_axis");
         void (*pf)(void *) = sym("wlr_seat_pointer_notify_frame");
+        if (m->b == 1) { /* pinch: um passo de Ctrl+roda por mensagem */
+            if (!kbd || !dy) return 1;
+            int dir = dy > 0 ? 1 : -1;
+            key(29 /* KEY_LEFTCTRL */, 1);
+            f(seat, now(), 0, dir * 15.0, dir * 120, 0, 0);
+            pf(seat);
+            key(29, 0);
+            return 1;
+        }
         /* source 1 = dedo; valor 0 = axis_stop */
         if (dy || !dx) f(seat, now(), 0, dy, 0, 1, 0);
         if (dx || !dy) f(seat, now(), 1, dx, 0, 1, 0);
@@ -191,7 +210,6 @@ static int handle(Msg *m) {
 ssize_t recv(int fd, void *buf, size_t len, int flags) {
     static ssize_t (*real)(int, void *, size_t, int);
     if (!real) real = dlsym(RTLD_NEXT, "recv");
-    if (len == sizeof(Msg)) flush_down();
     ssize_t n = real(fd, buf, len, flags);
     Msg *m = buf;
     if (n == (ssize_t)sizeof(Msg) && len == sizeof(Msg) && m->magic == MAGIC && handle(m)) {
