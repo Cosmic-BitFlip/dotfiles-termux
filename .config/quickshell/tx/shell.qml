@@ -365,6 +365,8 @@ PanelWindow {
     function fechar(): void { bar.aberto = false; bar.appsAberto = false }
     function config(): void { bar.mostrar("config") }
     function tema(): void { Tema.recarregar() }
+    // alterna o modo de toque (modo screenpad vs modo fullscreen)
+    function toggleTouchMode(): void { Quickshell.execDetached(["tx-ctl", "touchmode"]); }
     // abre o seletor de wallpapers (uso: quickshell ipc call panel walltab)
     function walltab(): void { bar.vista = "config"; bar.aberto = true; cfg.sub = "wall"; cfg.busca = false }
     // abre o seletor já na busca do wallhaven (uso: quickshell ipc call panel wall "cidade")
@@ -385,7 +387,7 @@ PanelWindow {
     // a camada overlay ja e deslocada pela zona exclusiva da barra: margem 0 encosta nela
     margins { top: 0; bottom: 0; left: Visual.margem; right: Visual.margem }
     implicitHeight: 560
-    exclusiveZone: 0
+    exclusiveZone: Visual.alt
     focusable: bar.aberto && (cfg.sub === "barra" || cfg.busca)
     visible: bar.aberto || cx.opacity > 0 || bar.volVisivel || nt.mostrando
     color: "transparent"

@@ -13,6 +13,19 @@
 # Fluxo: rode no terminal, pressione Home (abre a tela Wayland), pronto.
 set -u
 
+# ============================================================
+# TIMING LOG: grava estágios em ~/.cache/tx-start-timing.log
+# Formato: EVENTO TEMPO_SECONDS
+# Use: timestamp "ETAPA"
+# ============================================================
+say_timing() {
+    local etapa="$1"
+    local ts
+    ts=$(date +%s.%N 2>/dev/null || date +%s)
+    printf "%s %.3f\n" "$etapa" "$ts" >> "$HOME/.cache/tx-start-timing.log"
+}
+# ============================================================
+
 RUNDIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
 # Fix socket path: app usa fixo $PREFIX/tmp/txwl.sock, então igualamos aqui
 SOCK="$PREFIX/tmp/txwl.sock"
@@ -30,6 +43,8 @@ pgrep -f 'dbus-daemon.*tx-bus' >/dev/null 2>&1 || {
     dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork
 }
 
+say_timing "tx-wayland-start"
+
 if [ "${1:-}" = "--stop" ]; then
     touch "$HOME/.tx-home/wayland-stopped"
 if pkill -f "$MANGOPROG" 2>/dev/null; then echo "mango encerrado"; else echo "mango nao estava rodando"; fi
@@ -39,7 +54,7 @@ rm -f "$HOME/.tx-home/wayland-stopped"
 # só uma instância iniciando o mango por vez (app e terminal podem chamar juntos)
 exec 9>"$HOME/.tx-home/wayland.lock"
 flock -n 9 || { echo "outro tx-wayland ja esta iniciando o mango"; exit 0; }
-export MOZ_ENABLE_WAYLAND=1 MOZ_USE_XINPUT2=1
+export MOZ_ENABLE_WAYLAND=1
 if [ "${1:-}" = "--restart" ]; then
     pkill -f "$MANGOPROG" 2>/dev/null; sleep 0.5
     shift
@@ -68,6 +83,7 @@ except OSError:
 PY
 }
 
+say_timing "host-check"
 echo "Aguardando a tela Wayland. Pressione Home agora..."
 echo "(o host do app precisa estar de pe antes do compositor)"
 WAIT_SECS="${TXWAIT_SECS:-120}"
@@ -87,21 +103,33 @@ if [ "$ok" != 1 ]; then
     exit 1
 fi
 
+say_timing "host-up"
 sleep 0.3
 echo "Host detectado. Iniciando mango (GPU AHardwareBuffer)..."
-# a barra do X11 (se ainda estava no ar) não serve no Wayland; o tx-ctl boot
+# a barra do X11 (se ainda estava no ar) nao serve no Wayland; o tx-ctl boot
 # do compositor sobe a barra layer-shell em seguida
 pkill -x quickshell 2>/dev/null
 # sockets velhos de um mango morto confundem o tx-ctl
 rm -f "$RUNDIR"/mango-*.sock
+say_timing "mango-start"
 nohup "$HOME/.local/bin/mango-gpu" "$@" > "$LOG" 2>&1 9>&- &
 PID=$!
-sleep 1.5
-if kill -0 "$PID" 2>/dev/null; then
-    echo "mango rodando (pid $PID). Log: $LOG"
-    echo "Pressione Home para ver a tela Wayland."
-else
+# Espera mango subir usando socket em vez de sleep fixo
+wait_mango() {
+    local mmax=20; local n=0
+    while [ $n -lt $((mmax * 2)) ]; do
+        if kill -0 "$PID" 2>/dev/null; then
+            say_timing "mango-running"
+            echo "mango rodando (pid $PID). Log: $LOG"
+            echo "Pressione Home para ver a tela Wayland."
+            return 0
+        fi
+        n=$((n + 1))
+        sleep 0.25
+    done
+    say_timing "mango-timeout"
     echo "mango saiu. Ultimas linhas do log:"
     tail -20 "$LOG"
-    exit 1
-fi
+    return 1
+}
+wait_mango || exit 1

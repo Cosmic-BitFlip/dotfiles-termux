@@ -10,6 +10,19 @@ TX_CITY=""                    # cidade do clima (vazio = pelo IP)
 TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
 RUNDIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
 
+# ============================================================
+# TIMING LOG: grava estágios em ~/.cache/tx-start-timing.log
+# Formato: EVENTO TEMPO_SECONDS
+# Use: timestamp "ETAPA"
+# ============================================================
+say_timing() {
+    local etapa="$1"
+    local ts
+    ts=$(date +%s.%N 2>/dev/null || date +%s)
+    printf "%s %.3f\n" "$etapa" "$ts" >> "$HOME/.cache/tx-start-timing.log"
+}
+# ============================================================
+
 # ---- detecta a sessão (mango/Wayland ou X11/i3) ----
 sig(){ # prefere o env, mas se o socket sumiu (sessao reiniciada) descobre outro
   if [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ] && [ -S "${MANGO_INSTANCE_SIGNATURE:-}" ]; then echo "$MANGO_INSTANCE_SIGNATURE"; return; fi
@@ -385,6 +398,7 @@ except Exception: pass' | while read -r id; do
   fi
 }
 boot(){
+  say_timing "boot-start"
   for p in $(pgrep -f "bash .*tx-ctl boot"); do
     [ "$p" = "$$" ] && continue
     # não mata a própria subshell do $( ): ela também tem o mesmo argv
@@ -398,10 +412,13 @@ boot(){
     rm -f "$HOME/.cache/tx-bus"
     dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork 2>/dev/null
   }
+  say_timing "boot-dbus"
   tx-tema gen 2>/dev/null
 ( timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; } ) >/dev/null 2>&1 &
+  say_timing "boot-pulse"
   pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
   if [ "$WL" = 1 ]; then
+    say_timing "boot-mango"
     bar_start   # barra primeiro; efeitos e wallpaper vêm depois
     tx-visual apply 2>/dev/null
     reload_mango
@@ -428,6 +445,7 @@ boot(){
       old=$r
     done
   fi
+  say_timing "boot-done"
 }
 
 case $1 in
