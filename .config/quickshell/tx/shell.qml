@@ -472,8 +472,15 @@ PanelWindow {
           Row { spacing: 6
             Icone { glifo: "\uf0eb"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.torch === 1 ? bar.cPine : bar.cCartao
               onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); dTog.atualizar() } }
-            Icone { glifo: "\uf25a " + (({ direct: "toque", trackpad: "pad", simulated: "simul" })[bar.tg.modo] || ""); largura: 128; alto: 84; tamanho: 20; fundo: bar.cCartao
-              onToque: { Quickshell.execDetached(["tx-ctl", "touchmode"]); dTog.atualizar() } }
+            Item { id: botaoToque; width: 128; height: 84
+              readonly property var m: ({ direct: ["\udb81\udf41", "toque", Tema.foam], trackpad: ["\udb81\udff8", "trackpad", Tema.iris],
+                                          simulated: ["\udb80\udf7d", "mouse", Tema.gold] })[bar.tg.modo] || ["\uf25a", "modo", bar.cTexto]
+              Rectangle { anchors.fill: parent; anchors.margins: 3; radius: 16; color: bar.cCartao; border.width: 2; border.color: botaoToque.m[2] }
+              Column { anchors.centerIn: parent
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: botaoToque.m[0]; color: botaoToque.m[2]; font.pixelSize: 32 }
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: botaoToque.m[1]; color: botaoToque.m[2]; font.pixelSize: 14 } }
+              Timer { id: releTog; interval: 700; onTriggered: dTog.atualizar() }
+              MouseArea { anchors.fill: parent; onClicked: { Quickshell.execDetached(["tx-ctl", "touchmode"]); releTog.restart() } } }
             Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 128; alto: 84; tamanho: 32; fundo: bar.pausado ? bar.cPine : bar.cCartao
               onToque: bar.pausado = !bar.pausado }
             Icone { glifo: "\uf120"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao
