@@ -387,7 +387,7 @@ PanelWindow {
     // a camada overlay ja e deslocada pela zona exclusiva da barra: margem 0 encosta nela
     margins { top: 0; bottom: 0; left: Visual.margem; right: Visual.margem }
     implicitHeight: 560
-    exclusiveZone: Visual.alt
+    exclusiveZone: 0
     focusable: bar.aberto && (cfg.sub === "barra" || cfg.busca)
     visible: bar.aberto || cx.opacity > 0 || bar.volVisivel || nt.mostrando
     color: "transparent"
@@ -961,4 +961,13 @@ PanelWindow {
       }
     }
   }
+}
+
+// Spacemaker para teclado: reserva espaço quando o teclado está aberto
+// A altura é lida de arquivos escritos por tx-ctl ao abrir/fechar o teclado
+Rectangle {
+  anchors.fill: parent
+  exclusiveZone: parseInt( fileReadString( "$C/kbd-height" ) || '0' )
+  visible: fileReadString( "$C/kbd-open" ) === 'true' || localStorage.getItem('kbdOpen') === 'true'
+  color: "transparent"
 }

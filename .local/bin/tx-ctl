@@ -150,6 +150,10 @@ kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o te
   setsid -f wvkbd-mobintl -H "$hp" -L "$hl" \
     --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup --non-exclusive "${cor[@]}" \
     </dev/null >/dev/null 2>&1
+  # Escreve a altura do teclado em arquivo para o QML ler
+  echo "$hp" > "$C/kbd-height"
+  # Sinaliza ao QML que o teclado foi aberto
+  echo "true" > "$C/kbd-open"
   touch "$C/kbd"
 }
 
@@ -164,7 +168,7 @@ kbdshow(){  # mostra sem alternar (usado ao abrir a busca do wallhaven)
 
 kbdhide(){  # esconde sem matar (abre instantaneo depois)
   [ "$WL" = 1 ] || return 0
-  pkill -USR1 -x wvkbd-mobintl 2>/dev/null; rm -f "$C/kbd"
+  pkill -USR1 -x wvkbd-mobintl 2>/dev/null; rm -f "$C/kbd" "$C/kbd-height" "$C/kbd-open"
 }
 
 kbd(){
@@ -173,7 +177,7 @@ kbd(){
       # reaproveita o processo: abrir/fechar fica instantâneo
       if [ -f "$C/kbd" ]; then kbdhide; else kbdshow; fi
     else
-      rm -f "$C/kbd"
+      rm -f "$C/kbd" "$C/kbd-height" "$C/kbd-open"
       kbd_start
     fi
   else
