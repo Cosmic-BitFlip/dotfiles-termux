@@ -109,8 +109,28 @@ install -Dm644 "$R/firefox/user.js" "$HOME/.config/tx/firefox-user.js"
 TX_SESSION=wayland "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 TX_SESSION=wayland "$HOME/.local/bin/tx-visual" apply 2>/dev/null
 
-say "tx-home: clipboard, libtxshim, ponte de toque"
-for p in wl-clipboard wtype clang; do pkg install -y "$p" >/dev/null 2>&1 || echo "AVISO: pacote $p falhou"; done
+say "wl-clipboard e wtype (compilados; nao existem no repo do Termux)"
+for p in clang git meson ninja pkg-config libwayland libwayland-protocols wayland-protocols \
+  libwayland-cross-scanner libxkbcommon libexpat libffi; do
+  pkg install -y "$p" >/dev/null 2>&1 || true
+done
+# build_src nome url tag
+build_src(){
+  git clone -q --depth 1 --branch "$3" "$2" "$T/$1" || return 1
+  # o Android nao tem /tmp gravavel
+  grep -rl '"/tmp/' "$T/$1" --include='*.c' 2>/dev/null | xargs -r sed -i "s#\"/tmp/#\"$PREFIX/tmp/#g"
+  meson setup "$T/$1/build" "$T/$1" --prefix="$PREFIX" --libdir=lib --buildtype=release >"$T/$1.log" 2>&1 \
+    && ninja -C "$T/$1/build" install >>"$T/$1.log" 2>&1 \
+    || { tail -25 "$T/$1.log"; return 1; }
+}
+if ! command -v wl-copy >/dev/null || ! command -v wtype >/dev/null; then
+  command -v wayland-scanner >/dev/null || build_src wayland-scanner https://gitlab.freedesktop.org/wayland/wayland.git \
+    "$(pkg-config --modversion wayland-client)" || echo "AVISO: sem wayland-scanner"
+fi
+command -v wl-copy >/dev/null || build_src wl-clipboard https://github.com/bugaevc/wl-clipboard.git v2.2.1 || echo "AVISO: wl-clipboard falhou"
+command -v wtype >/dev/null || build_src wtype https://github.com/atx/wtype.git v0.4 || echo "AVISO: wtype falhou"
+
+say "tx-home: libtxshim, ponte de toque"
 mkdir -p "$PREFIX/var/run/tx-home" "$PREFIX/lib/mango-termux" "$HOME/.local/share/tx-home"
 [ -p "$PREFIX/var/run/tx-home/touchbridge.fifo" ] || mkfifo "$PREFIX/var/run/tx-home/touchbridge.fifo"
 clang -shared -fPIC -O2 -Wall "$R/shim/txshim.c" -o "$PREFIX/lib/mango-termux/libtxshim.so" -ldl \
