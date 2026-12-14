@@ -14,10 +14,14 @@ say "pacotes"
 pkg update -y && pkg install -y x11-repo && apt update -y
 pkg install -y \
   dbus cava quickshell python termux-api libnotify \
-  foot wayland wayland-protocols xwayland \
+  foot libwayland xwayland \
   pulseaudio papirus-icon-theme ttf-nerd-fonts-symbols fontconfig fontconfig-utils \
   firefox pcmanfm mpv imagemagick jq ripgrep git curl unzip \
-  clang make pkg-config pango cairo libxkbcommon
+  procps util-linux coreutils \
+  clang make pkg-config pango libcairo libxkbcommon \
+  libxcb xcb-util-wm xcb-util-renderutil termux-gui-c \
+  vulkan-loader-generic mesa libdrm cjson libandroid-wordexp \
+  pcre2 libpixman libandroid-stub glib harfbuzz wlroots
 
 say "fonte JetBrainsMono Nerd Font"
 if ! ls "$HOME"/.fonts/JetBrainsMono/*.ttf >/dev/null 2>&1; then
