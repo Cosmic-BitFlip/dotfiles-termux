@@ -34,6 +34,8 @@ PanelWindow {
   // fechar o painel tambem fecha a busca (e esconde o teclado virtual)
   onAbertoChanged: if (!aberto && cfg.busca) cfg.busca = false
   property bool   appsAberto: false
+  property bool   visaoAberta: false
+  property var    janelas: []
   property int    pgFerr: 0     // ordem das páginas do painel: mude aqui e a ordem dos blocos no SwipeView
   property int    pgClima: 1
   property int    pgMidia: 2
@@ -61,6 +63,9 @@ PanelWindow {
   color: "transparent"
   focusable: false
   onWidthChanged: orient.restart()      // a tela girou: troca o wallpaper na hora
+
+  Process { id: pJan; command: [bar.ctl, "clients"]
+    stdout: StdioCollector { onStreamFinished: { bar.janelas = bar.lerNotifs(text); bar.aberto = false; bar.appsAberto = false; bar.visaoAberta = true } } }
 
   function dado(t) { try { return JSON.parse(t) } catch (e) { return ({}) } }
   function lerNotifs(t) { try { return JSON.parse(t) } catch (e) { return [] } }
@@ -362,6 +367,8 @@ PanelWindow {
   }
   IpcHandler {                         // atalhos do compositor / terminal
     target: "panel"
+    function visao(): void { if (bar.visaoAberta) bar.visaoAberta = false; else pJan.running = true }
+    function visaoFechar(): void { bar.visaoAberta = false }
     function apps(): void { bar.aberto = false; bar.appsAberto = true }
     function fechar(): void { bar.aberto = false; bar.appsAberto = false }
     function config(): void { bar.mostrar("config") }
@@ -966,6 +973,66 @@ PanelWindow {
           item.cSub = Qt.binding(function () { return bar.cSub }) }
         Binding { target: apps.item; property: "ativo"; value: janelaApps.visible; when: apps.item !== null }
         Connections { target: apps.item; function onLancou() { bar.appsAberto = false } }
+      }
+    }
+  }
+
+  PanelWindow {                        // troca de apps: cards das janelas abertas
+    id: janelaVisao
+    WlrLayershell.namespace: "tx-visao"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusiveZone: -1
+    visible: bar.visaoAberta
+    color: Qt.rgba(Tema.base.r, Tema.base.g, Tema.base.b, 0.88)
+    MouseArea { anchors.fill: parent; onClicked: bar.visaoAberta = false }   // tocar fora fecha
+    Txt { visible: bar.janelas.length === 0; anchors.centerIn: parent; text: "nenhuma janela aberta"; color: bar.cSub; font.pixelSize: 22 }
+    ListView {
+      id: cards
+      anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+      height: Math.min(parent.height * 0.62, 520)
+      leftMargin: 24; rightMargin: 24; spacing: 18; clip: false
+      orientation: ListView.Horizontal
+      model: bar.janelas
+      delegate: Item {
+        id: slot
+        required property var modelData
+        width: 240; height: cards.height
+        Rectangle {
+          id: card
+          width: parent.width; height: parent.height; radius: 24
+          color: bar.cCartao; border.width: 2; border.color: bar.cRose
+          opacity: 1 - Math.min(0.6, Math.max(0, -y) / height)
+          Behavior on y { enabled: !dr.drag.active; NumberAnimation { duration: 140 } }
+          Column {
+            anchors.centerIn: parent; spacing: 16; width: parent.width - 32
+            Item { width: 96; height: 96; anchors.horizontalCenter: parent.horizontalCenter
+              Image { anchors.fill: parent; source: slot.modelData.icon ? "file://" + slot.modelData.icon : ""; visible: !!slot.modelData.icon; sourceSize: Qt.size(96, 96) }
+              Rectangle { anchors.fill: parent; radius: 28; color: bar.cPine; visible: !slot.modelData.icon
+                Txt { anchors.centerIn: parent; text: String(slot.modelData.app || slot.modelData.title || "?").charAt(0).toUpperCase(); font.pixelSize: 44; font.bold: true } } }
+            Txt { text: slot.modelData.title; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; maximumLineCount: 3; wrapMode: Text.Wrap; font.pixelSize: 18 }
+          }
+          MouseArea {                  // tocar = focar; arrastar para cima = fechar
+            id: dr
+            anchors.fill: parent
+            drag.target: card; drag.axis: Drag.YAxis; drag.minimumY: -card.height; drag.maximumY: 0
+            onClicked: { Quickshell.execDetached([bar.ctl, "focus", String(slot.modelData.id), String(slot.modelData.tag)]); bar.visaoAberta = false }
+            onReleased: {
+              if (card.y < -card.height * 0.3) {
+                Quickshell.execDetached([bar.ctl, "close", String(slot.modelData.id)])
+                bar.janelas = bar.janelas.filter(function (w) { return w.id !== slot.modelData.id })
+              } else card.y = 0
+            }
+          }
+          Rectangle {                  // X
+            width: 44; height: 44; radius: 22; color: bar.cFundo; anchors { top: parent.top; right: parent.right; margins: 10 }
+            Txt { anchors.centerIn: parent; text: "\uf00d"; color: bar.cLove; font.pixelSize: 20 }
+            MouseArea { anchors.fill: parent; anchors.margins: -8
+              onClicked: { Quickshell.execDetached([bar.ctl, "close", String(slot.modelData.id)])
+                bar.janelas = bar.janelas.filter(function (w) { return w.id !== slot.modelData.id }) } }
+          }
+        }
       }
     }
   }
