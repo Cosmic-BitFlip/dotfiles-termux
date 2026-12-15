@@ -32,14 +32,8 @@ PanelWindow {
 
   property bool   aberto: false
   // fechar o painel tambem fecha a busca (e esconde o teclado virtual)
-  // modo seguro (tx-supervise, TX_SAFE=1): so a barra; paineis, menu de apps e cards ficam desligados
-  readonly property bool seguro: Quickshell.env("TX_SAFE") === "1"
-  onAbertoChanged: { if (seguro && aberto) aberto = false; if (!aberto && cfg.busca) cfg.busca = false }
-  onAppsAbertoChanged: if (seguro && appsAberto) appsAberto = false
-  onVisaoAbertaChanged: if (seguro && visaoAberta) visaoAberta = false
+  onAbertoChanged: if (!aberto && cfg.busca) cfg.busca = false
   property bool   appsAberto: false
-  property bool   visaoAberta: false    // troca de apps em cards (gesto de 3 dedos para cima)
-  property var    janelas: []           // [{id, title, app, icon, tag}] de "tx-ctl clients"
   property int    pgFerr: 0     // ordem das páginas do painel: mude aqui e a ordem dos blocos no SwipeView
   property int    pgClima: 1
   property int    pgMidia: 2
@@ -67,9 +61,6 @@ PanelWindow {
   color: "transparent"
   focusable: false
   onWidthChanged: orient.restart()      // a tela girou: troca o wallpaper na hora
-
-  Process { id: pJan; command: [bar.ctl, "clients"]
-    stdout: StdioCollector { onStreamFinished: { bar.janelas = bar.lerNotifs(text); bar.aberto = false; bar.appsAberto = false; bar.visaoAberta = true } } }
 
   function dado(t) { try { return JSON.parse(t) } catch (e) { return ({}) } }
   function lerNotifs(t) { try { return JSON.parse(t) } catch (e) { return [] } }
@@ -213,12 +204,11 @@ PanelWindow {
     Flow { width: parent.width; spacing: 8
       Repeater { model: esc.opcoes
         Rectangle { required property var modelData
-          width: modelData.t === "" ? 64 : Math.max(88, rot.implicitWidth + 28 + (modelData.c ? 26 : 0)); height: 48; radius: 16
+          width: Math.max(88, rot.implicitWidth + 28 + (modelData.c ? 26 : 0)); height: 48; radius: 16
           color: String(esc.atual) === String(modelData.v) ? bar.cPine : bar.cCartao
           Row { anchors.centerIn: parent; spacing: 8
-            Rectangle { visible: !!modelData.c; width: modelData.t === "" ? 28 : 18; height: width; radius: width / 2; color: modelData.c ? modelData.c : "transparent"
-              border.width: modelData.t === "" && String(esc.atual) === String(modelData.v) ? 3 : 0; border.color: bar.cTexto }
-            Txt { id: rot; visible: modelData.t !== ""; text: modelData.t; font.pixelSize: 17 } }
+            Rectangle { visible: !!modelData.c; width: 18; height: 18; radius: 9; color: modelData.c ? modelData.c : "transparent" }
+            Txt { id: rot; text: modelData.t; font.pixelSize: 17 } }
           MouseArea { anchors.fill: parent; onClicked: bar.visual(esc.chave, modelData.v) } } } }
   }
 
@@ -371,8 +361,6 @@ PanelWindow {
   }
   IpcHandler {                         // atalhos do compositor / terminal
     target: "panel"
-    function visao(): void { if (bar.visaoAberta) bar.visaoAberta = false; else pJan.running = true }
-    function visaoFechar(): void { bar.visaoAberta = false }
     function apps(): void { bar.aberto = false; bar.appsAberto = true }
     function fechar(): void { bar.aberto = false; bar.appsAberto = false }
     function config(): void { bar.mostrar("config") }
@@ -734,7 +722,7 @@ PanelWindow {
         Escolha { titulo: "workspaces: quantidade"; chave: "wsn"; atual: Visual.wsn
           opcoes: [{ t: "3", v: 3 }, { t: "4", v: 4 }, { t: "5", v: 5 }, { t: "6", v: 6 }] }
         Escolha { titulo: "workspaces: cor"; chave: "wscor"; atual: Visual.wscor
-          opcoes: [{ t: "", v: "rose", c: Tema.rose }, { t: "", v: "pine", c: Tema.pine }, { t: "", v: "iris", c: Tema.iris }, { t: "", v: "foam", c: Tema.foam }, { t: "", v: "gold", c: Tema.gold }, { t: "", v: "love", c: Tema.love }] }
+          opcoes: [{ t: "rose", v: "rose", c: Tema.rose }, { t: "pine", v: "pine", c: Tema.pine }, { t: "iris", v: "iris", c: Tema.iris }, { t: "foam", v: "foam", c: Tema.foam }, { t: "gold", v: "gold", c: Tema.gold }, { t: "love", v: "love", c: Tema.love }] }
         Escolha { titulo: "relógio"; chave: "relogio"; atual: Visual.relogio
           opcoes: [{ t: "24h", v: "24h" }, { t: "12h", v: "12h" }, { t: "com segundos", v: "seg" }] }
         Escolha { titulo: "clima na barra"; chave: "clima"; atual: Visual.clima
@@ -745,7 +733,7 @@ PanelWindow {
 
       Pagina { visible: cfg.sub === "aparencia"
         Escolha { titulo: "cor de destaque"; chave: "accent"; atual: Visual.accent
-          opcoes: [{ t: "", v: "rose", c: Tema.rose }, { t: "", v: "pine", c: Tema.pine }, { t: "", v: "iris", c: Tema.iris }, { t: "", v: "foam", c: Tema.foam }, { t: "", v: "gold", c: Tema.gold }, { t: "", v: "love", c: Tema.love }] }
+          opcoes: [{ t: "rose", v: "rose", c: Tema.rose }, { t: "pine", v: "pine", c: Tema.pine }, { t: "iris", v: "iris", c: Tema.iris }, { t: "foam", v: "foam", c: Tema.foam }, { t: "gold", v: "gold", c: Tema.gold }, { t: "love", v: "love", c: Tema.love }] }
         Escolha { titulo: "opacidade da barra e dos painéis"; chave: "opac"; atual: Visual.opac
           opcoes: [{ t: "100%", v: 100 }, { t: "88%", v: 88 }, { t: "75%", v: 75 }, { t: "60%", v: 60 }] }
         Escolha { titulo: "opacidade do terminal (foot)"; chave: "term_opac"; atual: Visual.term_opac
@@ -977,66 +965,6 @@ PanelWindow {
           item.cSub = Qt.binding(function () { return bar.cSub }) }
         Binding { target: apps.item; property: "ativo"; value: janelaApps.visible; when: apps.item !== null }
         Connections { target: apps.item; function onLancou() { bar.appsAberto = false } }
-      }
-    }
-  }
-
-  PanelWindow {                        // troca de apps: cards das janelas abertas
-    id: janelaVisao
-    WlrLayershell.namespace: "tx-visao"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    anchors { top: true; bottom: true; left: true; right: true }
-    exclusiveZone: -1
-    visible: bar.visaoAberta
-    color: Qt.rgba(Tema.base.r, Tema.base.g, Tema.base.b, 0.88)
-    MouseArea { anchors.fill: parent; onClicked: bar.visaoAberta = false }   // tocar fora fecha
-    Txt { visible: bar.janelas.length === 0; anchors.centerIn: parent; text: "nenhuma janela aberta"; color: bar.cSub; font.pixelSize: 22 }
-    ListView {
-      id: cards
-      anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-      height: Math.min(parent.height * 0.62, 520)
-      leftMargin: 24; rightMargin: 24; spacing: 18; clip: false
-      orientation: ListView.Horizontal
-      model: bar.janelas
-      delegate: Item {
-        id: slot
-        required property var modelData
-        width: 240; height: cards.height
-        Rectangle {
-          id: card
-          width: parent.width; height: parent.height; radius: 24
-          color: bar.cCartao; border.width: 2; border.color: bar.cRose
-          opacity: 1 - Math.min(0.6, Math.max(0, -y) / height)
-          Behavior on y { enabled: !dr.drag.active; NumberAnimation { duration: 140 } }
-          Column {
-            anchors.centerIn: parent; spacing: 16; width: parent.width - 32
-            Item { width: 96; height: 96; anchors.horizontalCenter: parent.horizontalCenter
-              Image { anchors.fill: parent; source: slot.modelData.icon ? "file://" + slot.modelData.icon : ""; visible: !!slot.modelData.icon; sourceSize: Qt.size(96, 96) }
-              Rectangle { anchors.fill: parent; radius: 28; color: bar.cPine; visible: !slot.modelData.icon
-                Txt { anchors.centerIn: parent; text: String(slot.modelData.app || slot.modelData.title || "?").charAt(0).toUpperCase(); font.pixelSize: 44; font.bold: true } } }
-            Txt { text: slot.modelData.title; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; maximumLineCount: 3; wrapMode: Text.Wrap; font.pixelSize: 18 }
-          }
-          MouseArea {                  // tocar = focar; arrastar para cima = fechar
-            id: dr
-            anchors.fill: parent
-            drag.target: card; drag.axis: Drag.YAxis; drag.minimumY: -card.height; drag.maximumY: 0
-            onClicked: { Quickshell.execDetached([bar.ctl, "focus", String(slot.modelData.id), String(slot.modelData.tag)]); bar.visaoAberta = false }
-            onReleased: {
-              if (card.y < -card.height * 0.3) {
-                Quickshell.execDetached([bar.ctl, "close", String(slot.modelData.id)])
-                bar.janelas = bar.janelas.filter(function (w) { return w.id !== slot.modelData.id })
-              } else card.y = 0
-            }
-          }
-          Rectangle {                  // X
-            width: 44; height: 44; radius: 22; color: bar.cFundo; anchors { top: parent.top; right: parent.right; margins: 10 }
-            Txt { anchors.centerIn: parent; text: "\uf00d"; color: bar.cLove; font.pixelSize: 20 }
-            MouseArea { anchors.fill: parent; anchors.margins: -8
-              onClicked: { Quickshell.execDetached([bar.ctl, "close", String(slot.modelData.id)])
-                bar.janelas = bar.janelas.filter(function (w) { return w.id !== slot.modelData.id }) } }
-          }
-        }
       }
     }
   }
