@@ -68,18 +68,6 @@ PanelWindow {
   focusable: false
   onWidthChanged: orient.restart()      // a tela girou: troca o wallpaper na hora
 
-  // deslizar na barra, a partir do centro: workspace anterior/proximo (esquerda = proximo)
-  DragHandler {
-    target: null
-    yAxis.enabled: false
-    property real x0: 0
-    onActiveChanged: {
-      if (active) { x0 = centroid.scenePressPosition.x; return }
-      var dx = centroid.scenePosition.x - x0
-      if (x0 < bar.width * 0.25 || x0 > bar.width * 0.75 || Math.abs(dx) < 80) return
-      Quickshell.execDetached([bar.ctl, "wsrel", dx < 0 ? "1" : "-1"])
-    }
-  }
   Process { id: pJan; command: [bar.ctl, "clients"]
     stdout: StdioCollector { onStreamFinished: { bar.janelas = bar.lerNotifs(text); bar.aberto = false; bar.appsAberto = false; bar.visaoAberta = true } } }
 
