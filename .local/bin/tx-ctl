@@ -248,14 +248,19 @@ wallimg(){  # wallimg <arquivo> <larg> <alt> -> imprime o caminho a usar
   fi
   echo "$c"
 }
-wallset(){
-  local g f W H alvo=$1
+SURF="$PREFIX/var/run/tx-home/surface"   # "L A" da surface real; o app grava a cada rotacao
+surfsz(){ local a b; read -r a b < "$SURF" 2>/dev/null; [ "${a:-0}" -gt 0 ] 2>/dev/null && [ "${b:-0}" -gt 0 ] 2>/dev/null && echo "$a $b"; }
+olog(){ [ -n "${TX_DEBUG:-}" ] && echo "$(date +%T) $*" >> "$C/orient.log"; return 0; }
+wallset(){  # a escolha vem sempre de wall-v / wall-h conforme a orientacao ATUAL (o argumento e ignorado)
+  local g f W H s wv wh d="$HOME/.config"
   g=$(screen); set -- $g; W=${1:-0}; H=${2:-0}
-  # com um arquivo explicito (toque na tira) ele vale para a tela atual,
-  # mesmo que seja da outra orientacao; girar depois volta a escolher wall-v/h
-  if [ -n "$alvo" ]; then f=$alvo
-  elif [ "$W" -gt "$H" ]; then f=$(cat "$HOME/.config/tx/wall-h" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper-land"
-  else f=$(cat "$HOME/.config/tx/wall-v" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper"; fi
+  if [ "$WL" = 1 ] && s=$(surfsz); then set -- $s; W=$1; H=$2; fi   # a surface do app manda
+  wv=$(cat "$d/tx/wall-v" 2>/dev/null); [ -f "$wv" ] || wv=
+  wh=$(cat "$d/tx/wall-h" 2>/dev/null); [ -f "$wh" ] || wh=
+  # escolhida da orientacao > escolhida da outra (recortada) > padrao da orientacao
+  if [ "$W" -gt "$H" ]; then f=${wh:-${wv:-$d/wallpaper-land}}; [ -f "$f" ] || f=$d/wallpaper-land
+  else f=${wv:-${wh:-$d/wallpaper}}; [ -f "$f" ] || f=$d/wallpaper; fi
+  olog "wallset ${W}x${H} $([ "$W" -gt "$H" ] && echo h || echo v) $f"
   if [ "$WL" = 1 ]; then
     # o Quickshell desenha o fundo (permitindo o fade); aqui só dizemos qual é
     local mark="$C/wallpaper"
@@ -272,6 +277,42 @@ wallset(){
     [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
     hsetroot -cover "$f"
   else hsetroot -solid '#191724'; fi
+}
+monsize(){  # tamanho REAL do output no mango (sem cache): "L A" ou "0 0"
+  timeout 4 mmsg get all-monitors 2>/dev/null | python3 -c '
+import sys,json
+try:
+    m=json.load(sys.stdin)["monitors"]; a=[x for x in m if x.get("active")] or m
+    print(a[0]["width"], a[0]["height"])
+except Exception:
+    print("0 0")'
+}
+outsync(){  # iguala o output do mango a surface do app (wlr-output-management via wlr-randr)
+  [ "$WL" = 1 ] || return 0
+  local s m n
+  s=$(surfsz) || { olog "outsync: sem surface"; return 0; }
+  m=$(monsize)
+  olog "outsync surface=$s output=$m"
+  [ "$m" = "$s" ] && return 0
+  command -v wlr-randr >/dev/null || { olog "outsync: sem wlr-randr"; return 1; }
+  [ -n "${WAYLAND_DISPLAY:-}" ] || export WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep -m1 -E '^wayland-[0-9]+$')
+  n=$(wlr-randr 2>/dev/null | sed -n '1s/ .*//p')
+  [ -n "$n" ] || { olog "outsync: wlr-randr nao listou output"; return 1; }
+  set -- $s
+  olog "wlr-randr --output $n --custom-mode ${1}x${2}: $(wlr-randr --output "$n" --custom-mode "${1}x${2}" 2>&1)"
+}
+orient(){ outsync; wallset; }
+orientwatch(){  # a cada mudanca da surface (rotacao): iguala o output e troca o wallpaper
+  [ "$WL" = 1 ] || return 0
+  local a b last cur d
+  while :; do
+    read -r a b < "$SURF" 2>/dev/null; cur="$a $b"
+    if [ "$cur" != "$last" ]; then
+      last=$cur; olog "surface mudou: $cur"
+      for d in 0.2 1.5 3; do sleep "$d"; orient; done
+    fi
+    sleep 0.7
+  done
 }
 wallcache(){
   local g a b f
@@ -426,6 +467,8 @@ boot(){
   if [ "$WL" = 1 ]; then
     bar_start   # P2: a barra aparece antes de gerar tema/efeitos
     say_timing "boot-barra"
+    pkill -f 'tx-ctl orientwatch' 2>/dev/null
+    setsid -f tx-ctl orientwatch </dev/null >/dev/null 2>&1
     pkill -f 'wl-paste.*tx-clip' 2>/dev/null
     setsid -f tx-clip watch </dev/null >/dev/null 2>&1
   fi
@@ -464,6 +507,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch) "$@";;
+  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

@@ -16,7 +16,7 @@ pkg update -y && pkg install -y x11-repo && apt update -y
 say "instalando pacotes um a um"
 FAILED=()
 for pkg in \
-  dbus cava quickshell python termux-api libnotify \
+  dbus cava quickshell wlr-randr python termux-api libnotify \
   foot libwayland xwayland \
   pulseaudio papirus-icon-theme ttf-nerd-fonts-symbols fontconfig fontconfig-utils \
   firefox pcmanfm mpv imagemagick jq ripgrep git curl unzip \

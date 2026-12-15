@@ -103,7 +103,7 @@ PanelWindow {
     atualizaTag.restart()
   }
   function aplicarWallpaper(arquivo, destino) {
-    Quickshell.execDetached(["sh", "-c", 'mkdir -p "$HOME/.config/tx" && echo "$1" > "$HOME/.config/tx/wall-$2" && tx-ctl wallset "$1"', "sh", arquivo, destino])
+    Quickshell.execDetached(["sh", "-c", 'mkdir -p "$HOME/.config/tx" && echo "$1" > "$HOME/.config/tx/wall-$2" && tx-ctl wallset', "sh", arquivo, destino])
   }
 
   // ---------- componentes reutilizáveis ----------
@@ -232,7 +232,7 @@ PanelWindow {
   Dados { id: dGpu;   comando: ["tx-gpu", "show"];    cada: 600000; ativo: bar.aberto && cfg.sub === "sessao" }
   Dados { id: dWifi;  comando: ["tx-ctl", "wifi"];    cada: 15000; ativo: bar.aberto }
 
-  Timer { id: orient; interval: 150; onTriggered: Quickshell.execDetached(["tx-ctl", "wallset"]) }
+  Timer { id: orient; interval: 150; onTriggered: Quickshell.execDetached(["tx-ctl", "orient"]) }
   Timer { id: recVis; interval: 1500; onTriggered: Visual.recarregar() }
 
   // ---------- barra ----------
