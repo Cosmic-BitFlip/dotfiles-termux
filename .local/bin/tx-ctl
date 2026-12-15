@@ -448,6 +448,89 @@ except Exception: pass' | while read -r id; do
     i3-msg -q '[class="^(?!quickshell$|svkbd$).*$"] kill' 2>/dev/null
   fi
 }
+# ---- gestos (o app tx-home escreve "up|down|left|right" em gesture.fifo; ver TouchRouter) ----
+GLOG="$HOME/.cache/tx/gesture.log"
+glog(){ [ -n "${TX_DEBUG:-}" ] && echo "$(date +%T) $*" >> "$GLOG"; return 0; }
+clients(){  # janelas abertas em JSON [{id,title,app,tag,icon}] (o overlay do Quickshell le isto)
+  local s; s=$(sig); [ -n "$s" ] || { echo '[]'; return; }
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 4 mmsg get all-clients 2>/dev/null | RAW="$C/clients.raw" DBG="${TX_DEBUG:-}" \
+    ICONS="${PREFIX:-}/share/icons/Papirus-Dark/48x48/apps" python3 -c '
+import sys, os, json
+t = sys.stdin.read()
+if os.environ.get("DBG"):
+    open(os.environ["RAW"], "w").write(t)
+try:
+    j = json.loads(t)
+    cs = j if isinstance(j, list) else j.get("clients", [])
+except Exception:
+    cs = []
+out = []
+for c in cs:
+    app = str(c.get("app_id") or c.get("appid") or c.get("class") or "")
+    title = str(c.get("title") or app or "janela")
+    if title in ("tx-painel", "tx-bar") or app in ("tx-painel", "tx-bar"): continue
+    icon = ""
+    for n in (app, app.lower()):
+        for e in (".svg", ".png"):
+            f = os.path.join(os.environ["ICONS"], n + e)
+            if n and not icon and os.path.isfile(f): icon = f
+    tag = c.get("tag", c.get("tags", ""))
+    out.append({"id": c.get("id"), "title": title, "app": app, "icon": icon, "tag": tag if isinstance(tag, (int, str)) else ""})
+print(json.dumps(out))'
+}
+focusedid(){
+  local s; s=$(sig); [ -n "$s" ] || return 1
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 3 mmsg get focusing-client 2>/dev/null | python3 -c '
+import sys, json
+try:
+    j = json.load(sys.stdin); j = j.get("client", j) if isinstance(j, dict) else {}
+    print(j.get("id", ""))
+except Exception: pass'
+}
+curtag(){  # "atual total" (tags 1..N do monitor ativo)
+  tags | python3 -c '
+import sys, json
+try:
+    j = json.load(sys.stdin); l = j.get("all_tags") or j.get("tags") or []
+    t = l[0]["tags"] if l and "tags" in l[0] else l
+    a = [x["index"] for x in t if x.get("is_active") or x.get("active")]
+    print(a[0] if a else 1, max(x["index"] for x in t))
+except Exception: print("1 1")'
+}
+close(){ dispatch killclient client,"$1"; }
+focus(){  # focus <id> [tag]: vai para a tag da janela e foca
+  local id=$1 tg=${2:-}
+  case $tg in ''|*[!0-9]*) ;; *) dispatch view,"$tg",0;; esac
+  dispatch focusid,"$id" || dispatch focusid client,"$id"
+}
+gclose(){ local id; id=$(focusedid); glog "gclose id=$id"; if [ -n "$id" ]; then close "$id"; else dispatch killclient; fi; }
+wsrel(){  # wsrel -1|1: workspace anterior/proximo (sem dar a volta)
+  local c n t; read -r c n < <(curtag); t=$(( c + $1 ))
+  [ "$t" -ge 1 ] && [ "$t" -le "$n" ] || { glog "wsrel: $c -> $t fora de 1..$n"; return 0; }
+  dispatch view,"$t",0
+}
+gmove(){  # gmove -1|1: manda a janela focada para o workspace vizinho e acompanha
+  local c n t; read -r c n < <(curtag); t=$(( c + $1 ))
+  [ "$t" -ge 1 ] && [ "$t" -le "$n" ] || { glog "gmove: $c -> $t fora de 1..$n"; return 0; }
+  glog "gmove $c -> $t"
+  dispatch tagsilent,"$t",0 && dispatch view,"$t",0
+}
+overview(){ timeout 3 quickshell ipc -c tx call panel visao >/dev/null 2>&1; }
+gesturewatch(){  # bloqueia lendo o FIFO (sem polling): zero custo parado
+  local f="$PREFIX/var/run/tx-home/gesture.fifo" g
+  [ -p "$f" ] || { mkdir -p "${f%/*}"; mkfifo "$f"; }
+  exec 3<>"$f"
+  while read -r g <&3; do
+    glog "gesto $g"
+    case $g in
+      down) gclose;;
+      up) overview;;
+      left) gmove 1;;     # arrastar para a esquerda = proximo workspace (como paginas)
+      right) gmove -1;;
+    esac
+  done
+}
+
 boot(){
   say_timing "boot-start"
   for p in $(pgrep -f "bash .*tx-ctl boot"); do
@@ -469,6 +552,8 @@ boot(){
     say_timing "boot-barra"
     pkill -f 'tx-ctl orientwatch' 2>/dev/null
     setsid -f tx-ctl orientwatch </dev/null >/dev/null 2>&1
+    pkill -f 'tx-ctl gesturewatch' 2>/dev/null
+    setsid -f tx-ctl gesturewatch </dev/null >/dev/null 2>&1
     pkill -f 'wl-paste.*tx-clip' 2>/dev/null
     setsid -f tx-clip watch </dev/null >/dev/null 2>&1
   fi
@@ -507,6 +592,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch) "$@";;
+  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|overview|curtag|focusedid) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

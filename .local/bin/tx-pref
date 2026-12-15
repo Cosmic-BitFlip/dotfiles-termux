@@ -14,5 +14,6 @@ case ${1:-} in
   *) echo "uso: tx-pref chave=valor | --get chave | --list
   touchMode=direct|trackpad|simulated|next   dragScroll=true|false
   volumeKeys=compositor|android   backKey=keyboard|compositor|android
-  clipboardSync=true|false   debug=true|false   fullscreen=true|false" ;;
+  clipboardSync=true|false   debug=true|false   fullscreen=true|false
+  gestures=on|off   (gestos de 3 dedos; padrao on)" ;;
 esac
