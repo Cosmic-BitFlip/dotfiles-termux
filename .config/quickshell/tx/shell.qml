@@ -204,11 +204,12 @@ PanelWindow {
     Flow { width: parent.width; spacing: 8
       Repeater { model: esc.opcoes
         Rectangle { required property var modelData
-          width: Math.max(88, rot.implicitWidth + 28 + (modelData.c ? 26 : 0)); height: 48; radius: 16
+          width: modelData.t === "" ? 64 : Math.max(88, rot.implicitWidth + 28 + (modelData.c ? 26 : 0)); height: 48; radius: 16
           color: String(esc.atual) === String(modelData.v) ? bar.cPine : bar.cCartao
           Row { anchors.centerIn: parent; spacing: 8
-            Rectangle { visible: !!modelData.c; width: 18; height: 18; radius: 9; color: modelData.c ? modelData.c : "transparent" }
-            Txt { id: rot; text: modelData.t; font.pixelSize: 17 } }
+            Rectangle { visible: !!modelData.c; width: modelData.t === "" ? 28 : 18; height: width; radius: width / 2; color: modelData.c ? modelData.c : "transparent"
+              border.width: modelData.t === "" && String(esc.atual) === String(modelData.v) ? 3 : 0; border.color: bar.cTexto }
+            Txt { id: rot; visible: modelData.t !== ""; text: modelData.t; font.pixelSize: 17 } }
           MouseArea { anchors.fill: parent; onClicked: bar.visual(esc.chave, modelData.v) } } } }
   }
 
@@ -722,7 +723,7 @@ PanelWindow {
         Escolha { titulo: "workspaces: quantidade"; chave: "wsn"; atual: Visual.wsn
           opcoes: [{ t: "3", v: 3 }, { t: "4", v: 4 }, { t: "5", v: 5 }, { t: "6", v: 6 }] }
         Escolha { titulo: "workspaces: cor"; chave: "wscor"; atual: Visual.wscor
-          opcoes: [{ t: "rose", v: "rose", c: Tema.rose }, { t: "pine", v: "pine", c: Tema.pine }, { t: "iris", v: "iris", c: Tema.iris }, { t: "foam", v: "foam", c: Tema.foam }, { t: "gold", v: "gold", c: Tema.gold }, { t: "love", v: "love", c: Tema.love }] }
+          opcoes: [{ t: "", v: "rose", c: Tema.rose }, { t: "", v: "pine", c: Tema.pine }, { t: "", v: "iris", c: Tema.iris }, { t: "", v: "foam", c: Tema.foam }, { t: "", v: "gold", c: Tema.gold }, { t: "", v: "love", c: Tema.love }] }
         Escolha { titulo: "relógio"; chave: "relogio"; atual: Visual.relogio
           opcoes: [{ t: "24h", v: "24h" }, { t: "12h", v: "12h" }, { t: "com segundos", v: "seg" }] }
         Escolha { titulo: "clima na barra"; chave: "clima"; atual: Visual.clima
@@ -733,7 +734,7 @@ PanelWindow {
 
       Pagina { visible: cfg.sub === "aparencia"
         Escolha { titulo: "cor de destaque"; chave: "accent"; atual: Visual.accent
-          opcoes: [{ t: "rose", v: "rose", c: Tema.rose }, { t: "pine", v: "pine", c: Tema.pine }, { t: "iris", v: "iris", c: Tema.iris }, { t: "foam", v: "foam", c: Tema.foam }, { t: "gold", v: "gold", c: Tema.gold }, { t: "love", v: "love", c: Tema.love }] }
+          opcoes: [{ t: "", v: "rose", c: Tema.rose }, { t: "", v: "pine", c: Tema.pine }, { t: "", v: "iris", c: Tema.iris }, { t: "", v: "foam", c: Tema.foam }, { t: "", v: "gold", c: Tema.gold }, { t: "", v: "love", c: Tema.love }] }
         Escolha { titulo: "opacidade da barra e dos painéis"; chave: "opac"; atual: Visual.opac
           opcoes: [{ t: "100%", v: 100 }, { t: "88%", v: 88 }, { t: "75%", v: 75 }, { t: "60%", v: 60 }] }
         Escolha { titulo: "opacidade do terminal (foot)"; chave: "term_opac"; atual: Visual.term_opac
