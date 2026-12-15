@@ -1,0 +1,156 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# tx-supervise: vigia mango, quickshell, wvkbd, orientwatch, gesturewatch, watcher de clipboard e pulseaudio.
+#   tx-supervise            (sobe sozinho pelo tx-wayland / tx-ctl boot; so uma instancia)
+#   tx-supervise --status | --stop | --reset (sai do modo seguro)
+# - queda -> reinicio com backoff (1s, 2s, 4s...); 3 quedas do mesmo processo em 60s -> MODO SEGURO
+#   (so mango + barra minima, notificacao; sai sozinho apos 10 min estavel ou com --reset)
+# - saude real: processo vivo + socket do compositor + mmsg/quickshell ipc/pactl respondendo
+#   (as respostas so a cada ~30s; o resto e 1 pgrep a cada 6s: custo desprezivel)
+# - crash logs: ~/.cache/tx/crash/AAAAMMDD-HHMMSS-<processo>.log
+export PATH="$HOME/.local/bin:$PATH"
+C="$HOME/.cache/tx"; H="$HOME/.tx-home"; CR="$C/crash"
+RUNDIR="${TMPDIR:-$PREFIX/tmp}"
+MANGO="$PREFIX/lib/mango-termux/mango"
+HOSTSOCK="$PREFIX/tmp/txwl.sock"
+PIDF="$H/supervise.pid"; SAFE="$C/safe"; SLOG="$C/supervisor.log"
+mkdir -p "$C" "$H" "$CR"
+
+case ${1:-} in
+  --stop) [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"; echo "supervisor parado"; exit 0;;
+  --reset) rm -f "$SAFE"; echo "modo seguro desligado (o supervisor volta ao normal em segundos)"; exit 0;;
+  --status)
+    if p=$(cat "$PIDF" 2>/dev/null) && kill -0 "$p" 2>/dev/null; then echo "supervisor rodando (pid $p)"; else echo "supervisor PARADO"; fi
+    [ -e "$SAFE" ] && echo "MODO SEGURO: $(cat "$SAFE")"
+    tail -n 8 "$SLOG" 2>/dev/null; exit 0;;
+esac
+
+exec 8>"$H/supervise.lock"; flock -n 8 || exit 0
+echo $$ > "$PIDF"
+trap 'rm -f "$PIDF"' EXIT
+
+export XDG_RUNTIME_DIR="$RUNDIR" TX_SESSION=wayland
+log(){
+  echo "$(date '+%F %T') $*" >> "$SLOG"
+  [ "$(stat -c %s "$SLOG" 2>/dev/null || echo 0)" -gt 60000 ] && { tail -n 200 "$SLOG" > "$SLOG.t"; mv "$SLOG.t" "$SLOG"; }
+  return 0
+}
+bg(){ setsid -f "$@" </dev/null >/dev/null 2>&1 8>&-; }   # 8>&-: filho nao herda o lock
+
+declare -A HIST NEXT LOGF
+LOGF=([mango]="$H/wayland.log" [bar]="$H/qs.log" [kbd]=/dev/null [orient]="$C/orient.log" [gesture]="$C/gesture.log" [clip]="$C/clip.log" [pulse]="$H/pulse.log")
+PS=""; NOW=0
+refresh(){ NOW=$(date +%s); PS=$(pgrep -af . 2>/dev/null); }
+alive(){ case $PS in *"$1"*) return 0;; esac; return 1; }
+wlenv(){ WAYLAND_DISPLAY=$(ls "$RUNDIR" 2>/dev/null | grep -m1 -E '^wayland-[0-9]+$'); export WAYLAND_DISPLAY; }
+mangosock(){ set -- "$RUNDIR"/mango-*.sock; [ -S "$1" ] && SIG=$1; [ -S "$1" ]; }
+banner(){ bg tx-pref "banner=$1"; }
+
+crashlog(){ # comp motivo n
+  local f="$CR/$(date +%Y%m%d-%H%M%S)-$1.log"
+  { echo "processo: $1"; echo "quando: $(date)"; echo "motivo: $2"; echo "quedas nos ultimos 60s: $3"
+    echo "--- ultimas linhas de ${LOGF[$1]}"; tail -n 40 "${LOGF[$1]}" 2>/dev/null
+    echo "--- supervisor.log"; tail -n 10 "$SLOG" 2>/dev/null; } > "$f"
+  ls -1t "$CR"/*.log 2>/dev/null | tail -n +31 | xargs -r rm -f
+}
+
+# registra uma queda; imprime o numero de quedas nos ultimos 60s
+crash(){ # comp motivo
+  local c=$1 t n=0 keep=""
+  for t in ${HIST[$c]:-}; do [ $((NOW - t)) -le 60 ] && { keep="$keep $t"; n=$((n + 1)); }; done
+  HIST[$c]="$keep $NOW"; n=$((n + 1))
+  NEXT[$c]=$((NOW + (1 << (n - 1))))          # backoff 1s, 2s, 4s
+  crashlog "$c" "$2" "$n"; log "queda: $c ($2) #$n/60s"
+  if [ "$n" -ge 3 ] && [ ! -e "$SAFE" ]; then safe_on "$c"; fi
+  [ -e "$SAFE" ] && NEXT[$c]=$((NOW + 30))     # em modo seguro: nunca um loop apertado
+  return 0
+}
+
+SAFE_ON=0
+safe_on(){
+  echo "$1 caiu 3x em 60s ($(date +%T))" > "$SAFE"; log "MODO SEGURO por $1"
+  bg sh -c 'timeout 8 termux-notification --id tx-safe --title "tx-home: modo seguro" --content "$1 caiu 3x em 60s. Sobe so mango + barra minima. Rode tx-doctor --copy; tx-supervise --reset sai do modo." >/dev/null 2>&1' _ "$1"
+}
+bar_restart(){ # barra normal ou minima conforme o modo
+  pkill -f 'quickshell -c tx' 2>/dev/null; sleep 0.5
+  if [ -e "$SAFE" ]; then bg env TX_SAFE=1 tx-ctl bar_start; else bg tx-ctl bar_start; fi
+}
+
+due(){ [ "$NOW" -ge "${NEXT[$1]:-0}" ]; }
+SEEN=0; UP_AT=0; MRESTART=0; BADM=0; BADQ=0; BADP=0; START=$(date +%s); TICK=0
+
+log "supervisor iniciado (pid $$)"
+while :; do
+  refresh; TICK=$((TICK + 1)); SLOW=0; [ $((TICK % 5)) -eq 0 ] && SLOW=1
+  # modo seguro: entrada/saida
+  if [ -e "$SAFE" ] && [ "$SAFE_ON" = 0 ]; then SAFE_ON=1; [ "$SEEN" = 1 ] && bar_restart
+  elif [ ! -e "$SAFE" ] && [ "$SAFE_ON" = 1 ]; then SAFE_ON=0; HIST=(); log "saiu do modo seguro"; bar_restart
+  elif [ "$SAFE_ON" = 1 ]; then
+    last=0; for c in "${!HIST[@]}"; do for t in ${HIST[$c]}; do [ "$t" -gt "$last" ] && last=$t; done; done
+    [ $((NOW - last)) -gt 600 ] && rm -f "$SAFE"      # 10 min sem quedas
+  fi
+
+  # ---- mango ----
+  if alive "$MANGO"; then
+    if [ "$SEEN" = 0 ] || [ "$UP_AT" = 0 ]; then UP_AT=$NOW; fi
+    SEEN=1
+    if [ "$MRESTART" != 0 ] && mangosock; then
+      sleep 2; banner off; MRESTART=0; log "mango de volta"
+    fi
+    wlenv
+    if [ "$SLOW" = 1 ] && [ $((NOW - UP_AT)) -gt 20 ]; then
+      if mangosock && MANGO_INSTANCE_SIGNATURE=$SIG timeout 4 mmsg get all-tags >/dev/null 2>&1; then BADM=0
+      else BADM=$((BADM + 1)); log "mango nao respondeu ($BADM)"
+        if [ "$BADM" -ge 2 ]; then BADM=0; crash mango "travado (sem socket/mmsg)"; pkill -9 -f "$MANGO"; fi
+      fi
+    fi
+  else
+    UP_AT=0
+    if [ -e "$H/wayland-stopped" ]; then SEEN=0; MRESTART=0   # parado de proposito (tx-wayland --stop)
+    elif [ "$SEEN" = 1 ] || [ $((NOW - START)) -gt 45 ]; then
+      if [ "$MRESTART" = 0 ] || [ "$NOW" -ge "$MRESTART" ]; then
+        if [ -S "$HOSTSOCK" ] && due mango; then
+          [ "$SEEN" = 1 ] && crash mango "processo sumiu"
+          SEEN=0; MRESTART=$((NOW + 60)); banner "reiniciando…"
+          bg env TXWAIT_SECS=30 tx-wayland --restart
+        fi
+      fi
+    fi
+  fi
+
+  # ---- o resto so com o compositor de pe (e 20s depois dele subir: o boot sobe a barra etc.) ----
+  if [ "$SEEN" = 1 ] && [ "$MRESTART" = 0 ] && [ $((NOW - UP_AT)) -gt 20 ] && mangosock; then
+    # barra
+    if ! alive "quickshell -c tx"; then
+      if due bar; then crash bar "processo sumiu"; bar_restart; fi
+    elif [ "$SLOW" = 1 ]; then
+      if timeout 4 quickshell ipc -c tx show >/dev/null 2>&1; then BADQ=0
+      else BADQ=$((BADQ + 1)); log "quickshell nao respondeu ($BADQ)"
+        [ "$BADQ" -ge 2 ] && { BADQ=0; crash bar "nao respondia ao ipc"; pkill -9 -f 'quickshell -c tx'; }
+      fi
+    fi
+    if [ ! -e "$SAFE" ]; then   # em modo seguro, so mango + barra minima
+      alive "tx-ctl orientwatch" || { due orient && { crash orient "processo sumiu"; bg tx-ctl orientwatch; }; }
+      alive "tx-ctl gesturewatch" || { due gesture && { crash gesture "processo sumiu"; bg tx-ctl gesturewatch; }; }
+      case $PS in *wl-paste*tx-clip*) ;; *) due clip && { crash clip "processo sumiu"; bg tx-clip watch; };; esac
+      if [ -e "$C/kbd.started" ] && ! alive wvkbd-mobintl && due kbd; then
+        crash kbd "processo sumiu"
+        was=0; [ -f "$C/kbd" ] && was=1
+        bg sh -c 'tx-ctl kbd_start; if [ "$1" = 0 ]; then sleep 1; tx-ctl kbdhide; fi' _ "$was"
+      fi
+      if ! alive pulseaudio; then
+        if due pulse; then
+          crash pulse "processo sumiu"
+          bg pulseaudio -D --exit-idle-time=-1 --log-target="file:$H/pulse.log" --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"
+        fi
+      elif [ "$SLOW" = 1 ]; then
+        if timeout 4 pactl info >/dev/null 2>&1; then BADP=0
+        else BADP=$((BADP + 1)); log "pulseaudio nao respondeu ($BADP)"
+          [ "$BADP" -ge 2 ] && { BADP=0; crash pulse "nao respondia ao pactl"; pkill -9 -x pulseaudio; }
+        fi
+      fi
+    fi
+  fi
+
+  # intervalo: 6s normal; 20s se o compositor esta parado de proposito / app fechado
+  if [ "$SEEN" = 0 ] && { [ -e "$H/wayland-stopped" ] || [ ! -S "$HOSTSOCK" ]; }; then sleep 20; else sleep 6; fi
+done

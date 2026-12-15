@@ -32,7 +32,11 @@ PanelWindow {
 
   property bool   aberto: false
   // fechar o painel tambem fecha a busca (e esconde o teclado virtual)
-  onAbertoChanged: if (!aberto && cfg.busca) cfg.busca = false
+  // modo seguro (tx-supervise, TX_SAFE=1): so a barra; paineis, menu de apps e cards ficam desligados
+  readonly property bool seguro: Quickshell.env("TX_SAFE") === "1"
+  onAbertoChanged: { if (seguro && aberto) aberto = false; if (!aberto && cfg.busca) cfg.busca = false }
+  onAppsAbertoChanged: if (seguro && appsAberto) appsAberto = false
+  onVisaoAbertaChanged: if (seguro && visaoAberta) visaoAberta = false
   property bool   appsAberto: false
   property bool   visaoAberta: false    // troca de apps em cards (gesto de 3 dedos para cima)
   property var    janelas: []           // [{id, title, app, icon, tag}] de "tx-ctl clients"

@@ -1,0 +1,50 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# tx-doctor: roda as verificacoes de saude da sessao e imprime OK/FALHA por item.
+#   tx-doctor           so imprime
+#   tx-doctor --copy    imprime e copia o resultado (termux-clipboard-set)
+export PATH="$HOME/.local/bin:$PATH"
+C="$HOME/.cache/tx"; H="$HOME/.tx-home"; R="$PREFIX/var/run/tx-home"
+export XDG_RUNTIME_DIR="${TMPDIR:-$PREFIX/tmp}"
+export WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep -m1 -E '^wayland-[0-9]+$')
+MANGO="$PREFIX/lib/mango-termux/mango"
+FAIL=0
+ok(){ if eval "$2" >/dev/null 2>&1; then echo "OK    $1"; else echo "FALHA $1"; FAIL=$((FAIL + 1)); fi; }
+warn(){ echo "AVISO $1"; }
+run(){
+  S=$(ls "$XDG_RUNTIME_DIR"/mango-*.sock 2>/dev/null | head -1)
+  echo "tx-doctor $(date '+%F %T')"
+  echo "--- supervisor"
+  ok "tx-supervise rodando" 'p=$(cat "$H/supervise.pid") && kill -0 "$p"'
+  if [ -e "$C/safe" ]; then echo "FALHA MODO SEGURO ativo: $(cat "$C/safe") (tx-supervise --reset sai)"; FAIL=$((FAIL + 1)); else echo "OK    fora do modo seguro"; fi
+  n=$(find "$C/crash" -name '*.log' -mmin -1440 2>/dev/null | wc -l)
+  if [ "$n" -gt 0 ]; then warn "$n queda(s) nas ultimas 24h em $C/crash (a mais recente: $(ls -1t "$C"/crash/*.log | head -1))"; else echo "OK    sem quedas nas ultimas 24h"; fi
+  echo "--- compositor"
+  ok "mango rodando" 'pgrep -f "$MANGO"'
+  ok "socket IPC do mango ($S)" '[ -S "$S" ]'
+  ok "socket wayland ($WAYLAND_DISPLAY)" '[ -n "$WAYLAND_DISPLAY" ] && [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]'
+  ok "mango responde (mmsg)" 'MANGO_INSTANCE_SIGNATURE=$S timeout 4 mmsg get all-tags'
+  ok "app tx-home ouvindo (tx-pref)" 'tx-pref --list'
+  echo "--- barra / teclado / servicos"
+  ok "quickshell rodando" 'pgrep -f "quickshell -c tx"'
+  ok "quickshell responde (ipc)" 'timeout 4 quickshell ipc -c tx show'
+  ok "quickshell sem erro de QML" '! grep -iE "failed to load|is not a type|ReferenceError|SyntaxError" "$H/qs.log"'
+  if [ -e "$C/kbd.started" ]; then ok "teclado (wvkbd) rodando" 'pgrep -x wvkbd-mobintl'; else echo "OK    teclado (wvkbd): sob demanda, ainda nao aberto"; fi
+  ok "orientwatch rodando" 'pgrep -f "tx-ctl orientwatch"'
+  ok "gesturewatch rodando" 'pgrep -f "tx-ctl gesturewatch"'
+  ok "watcher de clipboard rodando" 'pgrep -f "wl-paste.*tx-clip"'
+  ok "pulseaudio rodando" 'pgrep -x pulseaudio'
+  ok "pulseaudio responde (pactl)" 'timeout 4 pactl info'
+  echo "--- gestos"
+  ok "gestures=on" '[ "$(tx-pref --get gestures)" = on ]'
+  ok "fifo de gestos" '[ -p "$R/gesture.fifo" ]'
+  echo "resultado: $FAIL falha(s)"
+}
+if [ "${1:-}" = --copy ]; then
+  OUT="${TMPDIR:-$PREFIX/tmp}/tx-doctor.txt"
+  run > "$OUT" 2>&1; cat "$OUT"
+  [ "$FAIL" -eq 0 ]; rc=$?
+  cat "$OUT" | termux-clipboard-set
+  exit $rc
+fi
+run
+[ "$FAIL" -eq 0 ]

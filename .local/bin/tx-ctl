@@ -155,7 +155,7 @@ kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o te
     </dev/null >/dev/null 2>&1
   # Escreve a altura do teclado em arquivo para o QML ler
   # Sinaliza ao QML que o teclado foi aberto
-  touch "$C/kbd"
+  touch "$C/kbd" "$C/kbd.started"   # kbd.started: o tx-supervise sabe que ele deve estar de pe
 }
 
 kbdshow(){  # mostra sem alternar (usado ao abrir a busca do wallhaven)
@@ -189,7 +189,7 @@ kbd(){
 
 kbdreload(){  # girou a tela ou mudou o tema: recria no tamanho/cor certos
   [ "$WL" = 1 ] || return 0
-  if [ -f "$C/kbd" ]; then kbd_start; else pkill -x wvkbd-mobintl 2>/dev/null; fi
+  if [ -f "$C/kbd" ]; then kbd_start; else rm -f "$C/kbd.started"; pkill -x wvkbd-mobintl 2>/dev/null; fi
 }
 
 # ---- apps ----
@@ -413,6 +413,7 @@ dispatch(){
 }
 
 bar_start(){
+  [ -e "$C/safe" ] && export TX_SAFE=1   # tx-supervise: modo seguro = barra minima
   # a barra de cada modo tem uma linha de comando própria; se sobrou a do outro
   # modo (troca X11 <-> Wayland), encerra antes de subir a certa
   if [ "$WL" = 1 ]; then
@@ -531,6 +532,7 @@ gesturewatch(){  # bloqueia lendo o FIFO (sem polling): zero custo parado
   done
 }
 
+supervised(){ local p; p=$(cat "$HOME/.tx-home/supervise.pid" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 boot(){
   say_timing "boot-start"
   for p in $(pgrep -f "bash .*tx-ctl boot"); do
@@ -554,6 +556,7 @@ boot(){
     setsid -f tx-ctl orientwatch </dev/null >/dev/null 2>&1
     pkill -f 'tx-ctl gesturewatch' 2>/dev/null
     setsid -f tx-ctl gesturewatch </dev/null >/dev/null 2>&1
+    supervised || setsid -f tx-supervise </dev/null >/dev/null 2>&1
     pkill -f 'wl-paste.*tx-clip' 2>/dev/null
     setsid -f tx-clip watch </dev/null >/dev/null 2>&1
   fi
@@ -571,7 +574,7 @@ boot(){
       # o compositor morreu (ou foi reiniciado): sai e deixa o próximo mango
       # rodar o exec_once de novo, em vez de tentar subir a barra sem display
       pgrep -f "${PREFIX:-/data/data/com.termux/files/usr}/lib/mango-termux/mango" >/dev/null 2>&1 || exit 0
-      bar_start
+      supervised || bar_start   # com o tx-supervise rodando, ele cuida do backoff da barra
       r=$(screen)
       if [ -n "$old" ] && [ "$r" != "$old" ]; then wallset; kbdreload; fi
       old=$r
@@ -592,6 +595,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|overview|curtag|focusedid) "$@";;
+  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac
