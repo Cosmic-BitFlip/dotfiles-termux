@@ -39,7 +39,7 @@ if [ "$WL" = 1 ]; then
   export XDG_RUNTIME_DIR="$RUNDIR"
   S=$(sig); [ -n "$S" ] && export MANGO_INSTANCE_SIGNATURE="$S"
   export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland SDL_VIDEODRIVER=wayland
-  export QT_QPA_PLATFORM=wayland ELECTRON_OZONE_PLATFORM_HINT=auto
+  export QT_QPA_PLATFORM=wayland ELECTRON_OZONE_PLATFORM_HINT=auto GALLIUM_DRIVER=virpipe
 fi
 
 # comandos que podem demorar rodam em segundo plano: quem chamou não espera
