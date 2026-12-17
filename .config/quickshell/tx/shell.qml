@@ -44,8 +44,8 @@ PanelWindow {
   property int    pgMidia: 2
   property int    pgRec: 3
   property var    dirs: [{ t: "\uf062", v: "up" }, { t: "\uf063", v: "down" }, { t: "\uf060", v: "left" }, { t: "\uf061", v: "right" }]
-  property string vista: "paginas"      // paginas | calendario | config | janela | notif
-  property int    painelAltura: vista === "config" ? 520 : vista === "notif" ? 480 : (cfg.busca || cfg.sub === "wall") ? 560 : 340
+  property string vista: "paginas"      // paginas | calendario | todo | config | janela | notif
+  property int    painelAltura: vista === "config" ? 520 : vista === "notif" || vista === "todo" ? 480 : (cfg.busca || cfg.sub === "wall") ? 560 : 340
   property var    agora: new Date()
   property var    wth: dado(dClima.texto)
   property var    bt: dado(dBat.texto)
@@ -57,10 +57,14 @@ PanelWindow {
   property bool   volVisivel: false
   property var    tagsAtivos: []        // índices de tags visíveis (mango)
   property var    tagsOcupados: []      // índices de tags com janelas
-  property int    ordemVista: ({ paginas: 0, janela: 1, notif: 2, calendario: 3, config: 4 })[vista]
+  property int    ordemVista: ({ paginas: 0, janela: 1, notif: 2, calendario: 3, todo: 4, config: 5 })[vista]
   readonly property var todosEsq: ["menu", "ws", "kbd"]
   readonly property var todosDir: ["janela", "sino", "clima", "bat", "hora"]
   readonly property var nomesItens: ({ menu: "menu de apps", ws: "workspaces", kbd: "teclado", janela: "janela / layout", sino: "notificações", clima: "clima", bat: "bateria", hora: "relógio" })
+  property var    tarefas: []           // lista de tarefas [{ ok, t }], salva em ~/.config/tx/todo (uma por linha: 0|texto ou 1|texto)
+  readonly property int pendentes: tarefas.filter(function (x) { return !x.ok }).length
+  Process { running: true; command: ["sh", "-c", 'cat "$HOME/.config/tx/todo" 2>/dev/null']
+    stdout: StdioCollector { onStreamFinished: bar.lerTarefas(text) } }
   ListModel { id: modEsq }
   ListModel { id: modDir }
 
@@ -116,6 +120,22 @@ PanelWindow {
     Quickshell.execDetached([bar.ctl, "view", String(n)])
     atualizaTag.restart()
   }
+  function lerTarefas(txt) {
+    var r = []
+    String(txt).split("\n").forEach(function (l) { if (l.length > 2 && l.charAt(1) === "|") r.push({ ok: l.charAt(0) === "1", t: l.slice(2) }) })
+    tarefas = r
+  }
+  function gravarTarefas() {
+    var txt = tarefas.map(function (x) { return (x.ok ? "1|" : "0|") + x.t }).join("\n") + "\n"
+    Quickshell.execDetached(["sh", "-c", 'mkdir -p "$HOME/.config/tx" && printf "%s" "$1" > "$HOME/.config/tx/todo"', "sh", txt])
+  }
+  function addTarefa(t) {
+    t = String(t).replace(/[\r\n]+/g, " ").trim()
+    if (t === "") return
+    var a = tarefas.slice(); a.push({ ok: false, t: t }); tarefas = a; gravarTarefas()
+  }
+  function alternarTarefa(i) { var a = tarefas.slice(); a[i] = { ok: !a[i].ok, t: a[i].t }; tarefas = a; gravarTarefas() }
+  function limparTarefas(tudo) { tarefas = tudo ? [] : tarefas.filter(function (x) { return !x.ok }); gravarTarefas() }
   function alternarDnd() { bar.visual("dnd", pausado ? 0 : 1) }
   // itens da barra: "a,b,!c" -> [{k, on}] (só chaves válidas; o que faltar entra no fim, ligado)
   function lerOrdem(s, todos) {
@@ -596,6 +616,7 @@ PanelWindow {
     function painel(): void { bar.mostrar("paginas") }
     function notif(): void { bar.mostrar("notif") }
     function terminal(): void { Quickshell.execDetached(["foot"]) }
+    function tarefas(): void { bar.mostrar("todo") }
     function teclado(): void { Quickshell.execDetached(["tx-ctl", "kbd"]) }
     // alterna o modo de toque (modo screenpad vs modo fullscreen)
     function toggleTouchMode(): void { Quickshell.execDetached(["tx-ctl", "touchmode"]); }
@@ -614,13 +635,13 @@ PanelWindow {
     id: janelaPainel
     WlrLayershell.namespace: "tx-painel"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: (bar.aberto && cfg.teclado) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: (bar.aberto && (cfg.teclado || bar.vista === "todo")) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     anchors { top: Visual.pos !== "base"; bottom: Visual.pos === "base"; left: true; right: true }
     // a camada overlay ja e deslocada pela zona exclusiva da barra: margem 0 encosta nela
     margins { top: 0; bottom: 0; left: Visual.margem; right: Visual.margem }
     implicitHeight: 560
     exclusiveZone: 0
-    focusable: bar.aberto && cfg.teclado
+    focusable: bar.aberto && (cfg.teclado || bar.vista === "todo")
     visible: bar.aberto || cx.opacity > 0 || bar.volVisivel || nt.mostrando
     color: "transparent"
     // só a área visível recebe toque (painel aberto, popup de volume ou cartões)
@@ -852,6 +873,10 @@ PanelWindow {
           color: bar.cRose; font.bold: true; text: Qt.locale("pt_BR").toString(cal.ref, "MMMM yyyy") }
         Icone { glifo: "\uf054"; cor: bar.cRose; onToque: cal.mes += 1 }
       }
+      Item { anchors.right: parent.right; anchors.top: parent.top; width: 56; height: 44    // abre a lista de tarefas
+        Icone { anchors.fill: parent; glifo: "\uf0ae"; largura: 56; cor: bar.cRose; onToque: bar.vista = "todo" }
+        Txt { visible: bar.pendentes > 0; anchors.right: parent.right; anchors.top: parent.top; anchors.rightMargin: 4; text: bar.pendentes
+          font.bold: true; font.pixelSize: Visual.fs(13); color: bar.cLove } }
       Grid { anchors.top: cab.bottom; anchors.topMargin: 6; columns: 7
         Repeater { model: ["D", "S", "T", "Q", "Q", "S", "S"]
           Txt { required property string modelData; width: cal.width / 7; height: 28
@@ -868,10 +893,50 @@ PanelWindow {
       }
     }
 
+    // --- tarefas ---
+    Vista {
+      id: todo
+      nome: "todo"; ordem: 4
+      anchors.fill: parent; anchors.margins: 14
+      property bool confirmaTudo: false      // sem nenhuma marcada, limpar pede um segundo toque
+      Timer { id: rearmaTodo; interval: 3000; onTriggered: todo.confirmaTudo = false }
+      function limpar() {
+        var marcadas = bar.tarefas.some(function (x) { return x.ok })
+        if (marcadas) { bar.limparTarefas(false); return }
+        if (bar.tarefas.length === 0) return
+        if (confirmaTudo) { confirmaTudo = false; bar.limparTarefas(true) } else { confirmaTudo = true; rearmaTodo.restart() }
+      }
+      Row { id: cabTodo; spacing: 14; height: 44
+        Icone { glifo: "\uf053"; cor: bar.cRose; onToque: bar.vista = "calendario" }
+        Txt { text: "\uf0ae  Tarefas" + (bar.pendentes > 0 ? "  (" + bar.pendentes + ")" : ""); color: bar.cRose; font.bold: true; anchors.verticalCenter: parent.verticalCenter } }
+      Row { id: campoTodo; anchors.top: cabTodo.bottom; anchors.topMargin: 6; width: parent.width; spacing: 8
+        Rectangle { width: parent.width - 68; height: 52; radius: 16; color: bar.cCartao
+          TextInput { id: entTodo; anchors.fill: parent; anchors.margins: 12; anchors.rightMargin: 48; color: bar.cTexto; clip: true; maximumLength: 200
+            font.family: bar.fonte; font.pixelSize: Visual.fs(18); selectByMouse: true
+            onAccepted: { bar.addTarefa(text); text = "" }
+            onActiveFocusChanged: Quickshell.execDetached(["tx-ctl", activeFocus ? "kbdshow" : "kbdhide"]) }
+          Txt { visible: entTodo.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter; text: "nova tarefa..."; color: bar.cMudo; font.pixelSize: Visual.fs(15) }
+          Txt { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: "\uf067"; color: bar.cRose
+            MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: { bar.addTarefa(entTodo.text); entTodo.text = "" } } } }
+        Icone { glifo: todo.confirmaTudo ? "\uf071" : "\uf1f8"; largura: 60; alto: 52; tamanho: 20; fundo: bar.cCartao; cor: bar.cLove; onToque: todo.limpar() } }
+      ListView { id: lstTodo; anchors.top: campoTodo.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom; width: parent.width
+        clip: true; spacing: 6; boundsBehavior: Flickable.StopAtBounds
+        model: bar.tarefas
+        delegate: Rectangle { required property var modelData; required property int index
+          width: lstTodo.width; height: Math.max(52, rotTar.implicitHeight + 20); radius: 14; color: bar.cCartao
+          Rectangle { id: caixaTar; x: 14; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; radius: 8
+            color: modelData.ok ? bar.cRose : "transparent"; border.width: 2; border.color: modelData.ok ? bar.cRose : bar.cMudo
+            Txt { visible: modelData.ok; anchors.centerIn: parent; text: "\uf00c"; color: Tema.base; font.pixelSize: 16 } }
+          Txt { id: rotTar; anchors.left: caixaTar.right; anchors.leftMargin: 14; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+            text: modelData.t; wrapMode: Text.Wrap; font.strikeout: modelData.ok; color: modelData.ok ? bar.cMudo : bar.cTexto; font.pixelSize: Visual.fs(17) }
+          MouseArea { anchors.fill: parent; onClicked: bar.alternarTarefa(index) } } }
+      Txt { visible: bar.tarefas.length === 0; anchors.centerIn: lstTodo; text: "nenhuma tarefa"; color: bar.cMudo; font.pixelSize: Visual.fs(16) }
+    }
+
     // --- configurações ---
     Vista {
       id: cfg
-      nome: "config"; ordem: 4
+      nome: "config"; ordem: 5
       anchors.fill: parent; anchors.margins: 14
       property string termo: ""      // busca nos ajustes
       readonly property bool teclado: busca || (bar.vista === "config" && ["", "barra", "notif", "presets"].indexOf(sub) >= 0)

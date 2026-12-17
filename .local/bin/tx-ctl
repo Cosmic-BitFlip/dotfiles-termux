@@ -573,7 +573,7 @@ gacao(){  # gacao <ação>: o que o gesto faz (Configurações > Gestos grava g_
     ws_ant) wsrel -1;;
     mover_prox) gmove 1;;
     mover_ant) gmove -1;;
-    painel|apps|notif|terminal|teclado|config) timeout 3 quickshell ipc -c tx call panel "$1" >/dev/null 2>&1;;
+    painel|apps|notif|tarefas|terminal|teclado|config) timeout 3 quickshell ipc -c tx call panel "$1" >/dev/null 2>&1;;
     *) ;;   # nenhum
   esac
 }

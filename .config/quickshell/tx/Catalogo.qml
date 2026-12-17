@@ -41,7 +41,7 @@ Singleton {
     { t: "fechar janela", v: "fechar" }, { t: "trocar de app", v: "overview" },
     { t: "workspace seguinte", v: "ws_prox" }, { t: "workspace anterior", v: "ws_ant" },
     { t: "janela p/ seguinte", v: "mover_prox" }, { t: "janela p/ anterior", v: "mover_ant" },
-    { t: "painel", v: "painel" }, { t: "menu de apps", v: "apps" }, { t: "notificações", v: "notif" },
+    { t: "painel", v: "painel" }, { t: "menu de apps", v: "apps" }, { t: "notificações", v: "notif" }, { t: "tarefas", v: "tarefas" },
     { t: "teclado", v: "teclado" }, { t: "terminal", v: "terminal" }, { t: "configurações", v: "config" },
     { t: "nenhuma", v: "nenhum" }]
 
