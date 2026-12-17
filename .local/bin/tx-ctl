@@ -1,9 +1,46 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # tx-ctl: backend do desktop (o Quickshell chama isto). Uso: tx-ctl <comando>
-export MOZ_USE_XINPUT2=1
+# Funciona no mango (Wayland, GPU) e, como alternativa, no i3/X11.
+# o compositor chama este script pelo caminho absoluto e o Quickshell (filho)
+# invoca tx-ctl/tx-tema/tx-gpu/notif-mirror pelo nome: garante o PATH aqui
+export PATH="$HOME/.local/bin:$PATH"
+[ -n "${WAYLAND_DISPLAY:-}" ] || export MOZ_USE_XINPUT2=1  # so X11
 C="${XDG_CACHE_HOME:-$HOME/.cache}/tx"; mkdir -p "$C"
 TX_CITY=""                    # cidade do clima (vazio = pelo IP)
 TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
+RUNDIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
+
+# ============================================================
+# TIMING LOG: grava estágios em ~/.cache/tx-start-timing.log
+# Formato: EVENTO TEMPO_SECONDS
+# Use: timestamp "ETAPA"
+# ============================================================
+say_timing() {
+    local etapa="$1"
+    local ts
+    ts=$(date +%s.%N 2>/dev/null || date +%s)
+    printf "%s %.3f\n" "$etapa" "$ts" >> "$HOME/.cache/tx-start-timing.log"
+}
+# ============================================================
+
+# ---- detecta a sessão (mango/Wayland ou X11/i3) ----
+sig(){ # prefere o env, mas se o socket sumiu (sessao reiniciada) descobre outro
+  if [ -n "${MANGO_INSTANCE_SIGNATURE:-}" ] && [ -S "${MANGO_INSTANCE_SIGNATURE:-}" ]; then echo "$MANGO_INSTANCE_SIGNATURE"; return; fi
+  local d
+  for d in "$RUNDIR" "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" "$PREFIX/tmp"; do
+    [ -n "$d" ] || continue
+    ls "$d"/mango-*.sock 2>/dev/null | head -1 && return
+  done
+  return 1
+}
+WL=0
+if [ "${TX_SESSION:-}" = wayland ] || { [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "$(sig)" ]; }; then WL=1; fi
+if [ "$WL" = 1 ]; then
+  export XDG_RUNTIME_DIR="$RUNDIR"
+  S=$(sig); [ -n "$S" ] && export MANGO_INSTANCE_SIGNATURE="$S"
+  export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland SDL_VIDEODRIVER=wayland
+  export QT_QPA_PLATFORM=wayland ELECTRON_OZONE_PLATFORM_HINT=auto GALLIUM_DRIVER=virpipe
+fi
 
 # comandos que podem demorar rodam em segundo plano: quem chamou não espera
 case $1 in kbd|launch|torch|touchmode|wallcache)
@@ -31,9 +68,8 @@ weather(){
   echo "{\"t\":\"${t:-?}\",\"c\":\"${c:-sem dados}\",\"f\":\"${f:-?}\",\"w\":\"${wd:-?}\",\"h\":\"${h:-?}\",\"l\":\"${l}\"}"
 }
 toggles(){
-  echo "{\"torch\":$([ -f \"$C/torch\" ] && echo 1 || echo 0),\"pad\":$([ -f \"$C/pad\" ] && echo 1 || echo 0)}"
+  echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0),\"modo\":\"$(sed -n 's/^touchMode=//p' "${PREFIX:-}/var/run/tx-home/prefs" 2>/dev/null)\"}"
 }
-
 wifi(){
   j=$(timeout -s KILL 8 termux-wifi-connectioninfo </dev/null 2>/dev/null | tr -d '\n' | sed 's/": */":/g')
   if [ -n "$j" ]; then echo "$j" > "$C/wifi"; else j=$(cat "$C/wifi" 2>/dev/null); fi
@@ -44,8 +80,6 @@ wifi(){
 }
 
 # ---- ações ----
-# volume do ANDROID (stream music) pelo txd: arquivo gravável em $PREFIX/var/android/audio/music/
-# (o txd atualiza o valor lido a cada ~60 s; o que a gente grava vale na hora). Sem o txd, usa o termux-volume.
 VA="${PREFIX:-/data/data/com.termux/files/usr}/var/android/audio/music"
 volmax(){ local m; m=$(cat "$VA/max_volume" 2>/dev/null); echo "${m:-15}"; }
 volset(){ if [ -w "$VA/volume" ]; then echo "$1" > "$VA/volume"; else timeout -s KILL 5 termux-volume music "$1" </dev/null >/dev/null 2>&1; fi; }
@@ -54,11 +88,15 @@ vol(){  # vol [percentual]: sem argumento imprime o volume atual (0-100)
   if [ -n "$1" ]; then volset $(( ${1%.*} * m / 100 ))
   else v=$(cat "$VA/volume" 2>/dev/null); echo $(( (${v:-0} * 100 + m / 2) / m )); fi
 }
-volstep(){  # volstep +1 | -1: teclas de volume do X (bind no i3); mostra o popup no Quickshell
-  local m v; m=$(volmax); v=$(cat "$VA/volume" 2>/dev/null); v=$(( ${v:-0} + $1 ))
+volstep(){  # volstep +1 | -1: teclas de volume; mostra o popup no Quickshell
+  local m v p; m=$(volmax); v=$(cat "$VA/volume" 2>/dev/null); v=$(( ${v:-0} + $1 ))
   [ "$v" -lt 0 ] && v=0; [ "$v" -gt "$m" ] && v=$m
-  volset "$v"
-  timeout 2 quickshell ipc call vol mostrar $(( (v * 100 + m / 2) / m )) >/dev/null 2>&1
+  volset "$v"; p=$(( (v * 100 + m / 2) / m ))
+  if [ "$WL" = 1 ]; then
+    timeout 2 quickshell ipc -c tx call vol mostrar "$p" >/dev/null 2>&1
+  else
+    timeout 2 quickshell ipc -p "$HOME/.config/quickshell/tx/shell-x11.qml" call vol mostrar "$p" >/dev/null 2>&1
+  fi
 }
 bri(){
   if [ -n "$1" ]; then
@@ -72,15 +110,89 @@ torch(){
   else touch "$C/torch"; timeout -s KILL 3 termux-torch on; fi
 }
 touchmode(){
+  if [ "$WL" = 1 ]; then tx-pref touchMode=next; return; fi
   if [ -f "$C/pad" ]; then rm "$C/pad"; m=$TOUCH_DIRECT; else touch "$C/pad"; m=$TOUCH_PAD; fi
   timeout 5 termux-x11-preference "touchMode:$m" >/dev/null 2>&1
 }
-kbd(){
-  if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl
-  else svkbd-mobile-intl -d >/dev/null 2>&1 & fi
+kbd_args(){  # cores do tema atual como argumentos do wvkbd
+  python3 - "$C/tema.json" <<'PY'
+import json, sys
+try: t = json.load(open(sys.argv[1]))
+except Exception: t = {}
+g = lambda k, d: t.get(k, d).lstrip("#")
+pairs = [
+  # copia do svkbd: tecla e fundo iguais (base), sem cartao/borda
+  ("--bg", g("base", "#1a1b26")), ("--fg", g("base", "#1a1b26")),
+  ("--fg-sp", g("base", "#1a1b26")), ("--press", g("iris", "#bb9af7")),
+  ("--press-sp", g("love", "#f7768e")), ("--swipe", g("pine", "#9d7cd8")),
+  ("--text", g("text", "#c0caf5")), ("--text-sp", g("rose", "#7aa2f7")),
+  ("--text-press", g("base", "#1a1b26")), ("--text-press-sp", g("base", "#1a1b26")),
+  ("--text-swipe", g("base", "#1a1b26")), ("--text-swipe-sp", g("base", "#1a1b26")),
+  # dicas (label2 do svkbd): cor de destaque, como o azul do svkbd
+  ("--text-hint", g("foam", "#9ccfd8")), ("--text-hint-sp", g("foam", "#9ccfd8")),
+]
+for k, v in pairs: print(k); print(v)
+PY
 }
 
-# ---- apps: cache nome<TAB>comando<TAB>ícone (lido pelo menu do Quickshell) ----
+kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o tema
+  local w h min max hp hl
+  g=$(screen); set -- $g; w=${1:-720}; h=${2:-1640}
+  if [ "$w" -gt "$h" ]; then min=$h; max=$w; else min=$w; max=$h; fi
+  hp=$((max * 36 / 100)); hl=$((min * 36 / 100))
+  [ "$hp" -lt 320 ] && hp=320; [ "$hp" -gt 760 ] && hp=760
+  [ "$hl" -lt 220 ] && hl=220; [ "$hl" -gt 480 ] && hl=480
+  local -a cor=() ex=(); mapfile -t cor < <(kbd_args)
+  # padrao: zona exclusiva (o mango encolhe as janelas lateladas acima do teclado).
+  # Para o teclado sobrepor as janelas: touch ~/.config/tx/kbd-overlay
+  [ -e "$HOME/.config/tx/kbd-overlay" ] && ex=(--non-exclusive)
+  pkill -x wvkbd-mobintl 2>/dev/null
+  # fonte/cantos/cores do svkbd; --no-popup evita o popup que o mango nao configura.
+  # --non-exclusive: o teclado sobrepoe em vez de empurrar o fundo pra cima.
+  # tamanho em pt (22) = mesmo que o svkbd (Xft size=22); "22px" ficava menor.
+  setsid -f wvkbd-mobintl -H "$hp" -L "$hl" \
+    --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup "${ex[@]}" "${cor[@]}" \
+    </dev/null >/dev/null 2>&1
+  # Escreve a altura do teclado em arquivo para o QML ler
+  # Sinaliza ao QML que o teclado foi aberto
+  touch "$C/kbd" "$C/kbd.started"   # kbd.started: o tx-supervise sabe que ele deve estar de pe
+}
+
+kbdshow(){  # mostra sem alternar (usado ao abrir a busca do wallhaven)
+  [ "$WL" = 1 ] || return 0
+  if pgrep -x wvkbd-mobintl >/dev/null; then
+    pkill -USR2 -x wvkbd-mobintl 2>/dev/null; touch "$C/kbd"
+  else
+    kbd_start
+  fi
+}
+
+kbdhide(){  # esconde sem matar (abre instantaneo depois)
+  [ "$WL" = 1 ] || return 0
+  pkill -USR1 -x wvkbd-mobintl 2>/dev/null; rm -f "$C/kbd"
+}
+
+kbd(){
+  if [ "$WL" = 1 ]; then
+    if pgrep -x wvkbd-mobintl >/dev/null; then
+      # reaproveita o processo: abrir/fechar fica instantâneo
+      if [ -f "$C/kbd" ]; then kbdhide; else kbdshow; fi
+    else
+      rm -f "$C/kbd"
+      kbd_start
+    fi
+  else
+    if pgrep -f svkbd-mobile-intl >/dev/null; then pkill -f svkbd-mobile-intl
+    else svkbd-mobile-intl -d >/dev/null 2>&1 & fi
+  fi
+}
+
+kbdreload(){  # girou a tela ou mudou o tema: recria no tamanho/cor certos
+  [ "$WL" = 1 ] || return 0
+  if [ -f "$C/kbd" ]; then kbd_start; else rm -f "$C/kbd.started"; pkill -x wvkbd-mobintl 2>/dev/null; fi
+}
+
+# ---- apps ----
 apps(){
   if [ ! -f "$C/apps.all" ] || find "$PREFIX/share/applications" "$HOME/.local/share/applications" -newer "$C/apps.all" -print -quit 2>/dev/null | grep -q .; then
     awk -v P="$PREFIX/share/icons/Papirus-Dark/48x48/apps" '
@@ -96,7 +208,7 @@ apps(){
       END{fl()}' "$PREFIX"/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop 2>/dev/null | sort -fu > "$C/apps.all.$$" && mv "$C/apps.all.$$" "$C/apps.all"
   fi
 }
-launch(){  # tx-ctl launch "Nome" "comando": abre o app e sobe ele nos recentes
+launch(){
   n=$1; e=$(printf %s "$2" | sed 's/ *%[a-zA-Z]//g')
   { printf '%s\n' "$n"; cat "$C/recent" 2>/dev/null; } | awk '!s[$0]++' | head -30 > "$C/recent.t" && mv "$C/recent.t" "$C/recent"
   case $e in
@@ -105,10 +217,26 @@ launch(){  # tx-ctl launch "Nome" "comando": abre o app e sobe ele nos recentes
   esac
 }
 
-# ---- sessão ----
-# wallpaper: a escolha fica em ~/.config/tx/wall-v e wall-h (o setup.sh não mexe);
-# sem escolha, usa os padrões ~/.config/wallpaper e wallpaper-land.
-# Cada imagem é reduzida uma vez para o tamanho da tela (cache) e a troca vira instantânea.
+# ---- tela ----
+screen(){  # imprime "<larg> <alt>" do monitor principal
+  if [ "$WL" = 1 ]; then
+    local r sc="$HOME/.cache/tx/screen"
+    r=$(timeout 4 mmsg get all-monitors 2>/dev/null | python3 -c '
+import sys,json
+try:
+    m=json.load(sys.stdin)["monitors"]
+    a=[x for x in m if x.get("active")] or m
+    print(a[0]["width"], a[0]["height"])
+except Exception:
+    print("0 0")')
+    case $r in "0 0"|"") r=$(cat "$sc" 2>/dev/null); echo "${r:-720 1640}";; *) mkdir -p "${sc%/*}"; echo "$r" > "$sc"; echo "$r";; esac
+  else
+    xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'
+  fi
+}
+tema_base(){ sed -n 's/.*"base":"\(#[0-9a-fA-F]*\)".*/\1/p' "$C/tema.json" 2>/dev/null | head -1; }
+
+# ---- wallpaper ----
 wallimg(){  # wallimg <arquivo> <larg> <alt> -> imprime o caminho a usar
   local f=$1 c im
   c="$C/wall/$(printf %s "$f$(stat -c %Y "$f")" | cksum | cut -d' ' -f1)-$2x$3.jpg"
@@ -120,47 +248,408 @@ wallimg(){  # wallimg <arquivo> <larg> <alt> -> imprime o caminho a usar
   fi
   echo "$c"
 }
-wallset(){
-  local g f W H
-  g=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'); set -- $g; W=${1:-0}; H=${2:-0}
-  if [ "$W" -gt "$H" ]; then f=$(cat "$HOME/.config/tx/wall-h" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper-land"
-  else f=$(cat "$HOME/.config/tx/wall-v" 2>/dev/null); [ -f "$f" ] || f="$HOME/.config/wallpaper"; fi
+SURF="$PREFIX/var/run/tx-home/surface"   # "L A" da surface real; o app grava a cada rotacao
+surfsz(){ local a b; read -r a b < "$SURF" 2>/dev/null; [ "${a:-0}" -gt 0 ] 2>/dev/null && [ "${b:-0}" -gt 0 ] 2>/dev/null && echo "$a $b"; }
+olog(){ [ -n "${TX_DEBUG:-}" ] && echo "$(date +%T) $*" >> "$C/orient.log"; return 0; }
+wallanimado(){  # wallanimado <arquivo>: sucesso se for gif/apng/webp animado ou vídeo
+  local e=${1##*.}; e=${e,,}
+  case $e in
+    gif|apng|mp4|webm|mkv|mov) return 0;;
+    webp) head -c 64 "$1" 2>/dev/null | grep -qa ANIM;;
+    *) return 1;;
+  esac
+}
+wallposter(){  # wallposter <arquivo>: imprime a miniatura (1º quadro, em cache) de um animado/vídeo; vazio sem ffmpeg
+  local f=$1 p
+  p="$C/wallthumb/$(printf %s "$f$(stat -c %Y "$f" 2>/dev/null)" | cksum | cut -d' ' -f1).jpg"
+  if [ ! -f "$p" ]; then
+    command -v ffmpeg >/dev/null || return 0
+    mkdir -p "$C/wallthumb"
+    ffmpeg -v error -y -i "$f" -frames:v 1 -vf "scale=720:-2" "$p.t.jpg" </dev/null >/dev/null 2>&1 \
+      && mv "$p.t.jpg" "$p" || { rm -f "$p.t.jpg"; return 0; }
+  fi
+  echo "$p"
+}
+wallanim(){  # wallanim <pasta em ~/.config>: "arquivo<TAB>miniatura" dos wallpapers animados (o seletor marca esses)
+  local f p
+  for f in "$HOME/.config/$1"/*; do
+    [ -f "$f" ] && wallanimado "$f" || continue
+    case ${f##*.} in gif|GIF|apng|webp) p=$f;; *) p=$(wallposter "$f");; esac
+    printf '%s\t%s\n' "$f" "$p"
+  done
+}
+wallnext(){  # sorteia outro wallpaper em cada orientação e aplica (animados só com wpanim=1)
+  local d="$HOME/.config" o x cur an c
+  an=$("$HOME/.local/bin/tx-visual" get wpanim)
+  for o in v h; do
+    cur=$(cat "$d/tx/wall-$o" 2>/dev/null); c=()
+    for x in "$d/wallpapers-$o"/*; do
+      [ -f "$x" ] && [ "$x" != "$cur" ] || continue
+      case ${x,,} in
+        *.jpg|*.jpeg|*.png) c+=("$x");;
+        *.gif|*.apng|*.webp|*.mp4|*.webm|*.mkv|*.mov) [ "$an" = 1 ] && c+=("$x");;
+      esac
+    done
+    if [ "${#c[@]}" -gt 0 ]; then mkdir -p "$d/tx"; printf '%s\n' "${c[RANDOM % ${#c[@]}]}" > "$d/tx/wall-$o"; fi
+  done
+  wallset
+}
+wallset(){  # a escolha vem sempre de wall-v / wall-h conforme a orientacao ATUAL (o argumento e ignorado)
+  local g f W H s wv wh d="$HOME/.config"
+  g=$(screen); set -- $g; W=${1:-0}; H=${2:-0}
+  if [ "$WL" = 1 ] && s=$(surfsz); then set -- $s; W=$1; H=$2; fi   # a surface do app manda
+  wv=$(cat "$d/tx/wall-v" 2>/dev/null); [ -f "$wv" ] || wv=
+  wh=$(cat "$d/tx/wall-h" 2>/dev/null); [ -f "$wh" ] || wh=
+  # escolhida da orientacao > escolhida da outra (recortada) > padrao da orientacao
+  if [ "$W" -gt "$H" ]; then f=${wh:-${wv:-$d/wallpaper-land}}; [ -f "$f" ] || f=$d/wallpaper-land
+  else f=${wv:-${wh:-$d/wallpaper}}; [ -f "$f" ] || f=$d/wallpaper; fi
+  olog "wallset ${W}x${H} $([ "$W" -gt "$H" ] && echo h || echo v) $f"
+  local an=0 pos=""
+  [ -f "$f" ] && wallanimado "$f" && an=1
+  if [ "$WL" = 1 ]; then
+    # o Quickshell desenha o fundo (permitindo o fade); aqui só dizemos qual é
+    local mark="$C/wallpaper"
+    pkill -x swaybg 2>/dev/null
+    if [ -f "$f" ]; then
+      if [ "$an" = 1 ]; then pos=$(wallposter "$f")      # animado: vai o arquivo original; 2ª linha = miniatura (vídeo)
+      else [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H"); fi
+      if [ -n "$pos" ]; then printf '%s\n%s\n' "$f" "$pos" > "$mark.t"; else printf '%s\n' "$f" > "$mark.t"; fi
+      mv "$mark.t" "$mark"
+    else
+      : > "$mark.t" && mv "$mark.t" "$mark"
+    fi
+    return
+  fi
   if [ -f "$f" ]; then
-    [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
-    hsetroot -cover "$f"
+    [ "$an" = 1 ] && f=$(wallposter "$f")           # X11 não anima: usa o 1º quadro
+    [ -f "$f" ] && [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
+    [ -f "$f" ] && hsetroot -cover "$f"
   else hsetroot -solid '#191724'; fi
 }
-wallcache(){  # pré-gera o cache das pastas (o Quickshell chama ao abrir o picker)
+monsize(){  # tamanho REAL do output no mango (sem cache): "L A" ou "0 0"
+  timeout 4 mmsg get all-monitors 2>/dev/null | python3 -c '
+import sys,json
+try:
+    m=json.load(sys.stdin)["monitors"]; a=[x for x in m if x.get("active")] or m
+    print(a[0]["width"], a[0]["height"])
+except Exception:
+    print("0 0")'
+}
+outsync(){  # iguala o output do mango a surface do app (wlr-output-management via wlr-randr)
+  [ "$WL" = 1 ] || return 0
+  local s m n
+  s=$(surfsz) || { olog "outsync: sem surface"; return 0; }
+  m=$(monsize)
+  olog "outsync surface=$s output=$m"
+  [ "$m" = "$s" ] && return 0
+  command -v wlr-randr >/dev/null || { olog "outsync: sem wlr-randr"; return 1; }
+  [ -n "${WAYLAND_DISPLAY:-}" ] || export WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep -m1 -E '^wayland-[0-9]+$')
+  n=$(wlr-randr 2>/dev/null | sed -n '1s/ .*//p')
+  [ -n "$n" ] || { olog "outsync: wlr-randr nao listou output"; return 1; }
+  set -- $s
+  olog "wlr-randr --output $n --custom-mode ${1}x${2}: $(wlr-randr --output "$n" --custom-mode "${1}x${2}" 2>&1)"
+}
+orient(){ outsync; wallset; }
+orientwatch(){  # a cada mudanca da surface (rotacao): iguala o output e troca o wallpaper
+  [ "$WL" = 1 ] || return 0
+  local a b last cur d
+  while :; do
+    read -r a b < "$SURF" 2>/dev/null; cur="$a $b"
+    if [ "$cur" != "$last" ]; then
+      last=$cur; olog "surface mudou: $cur"
+      for d in 0 1.2 3; do [ "$d" = 0 ] || sleep "$d"; orient; done
+    fi
+    if command -v inotifywait >/dev/null; then inotifywait -qq -t 5 -e moved_to -e create -e close_write "${SURF%/*}" 2>/dev/null; else sleep 0.15; fi
+  done
+}
+wallcache(){
   local g a b f
-  g=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\).*/\1 \2/p'); set -- $g
+  g=$(screen); set -- $g
   [ "${1:-0}" -gt 0 ] || return; a=$(( $1 > $2 ? $1 : $2 )); b=$(( $1 > $2 ? $2 : $1 ))
   for f in "$HOME"/.config/wallpapers-v/*.{jpg,jpeg,png}; do [ -f "$f" ] && wallimg "$f" "$b" "$a" >/dev/null; done
   for f in "$HOME"/.config/wallpapers-h/*.{jpg,jpeg,png}; do [ -f "$f" ] && wallimg "$f" "$a" "$b" >/dev/null; done
 }
-bar_start(){  # barra e painéis; sem VirGL (ele derruba clientes Qt/GTK)
-  pgrep -x quickshell >/dev/null && return
-  export I3SOCK=${I3SOCK:-$(i3 --get-socketpath 2>/dev/null)}
-  mkdir -p "$HOME/.tx-home"; cd "$HOME"
-  env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
-    setsid -f quickshell -c tx </dev/null >"$HOME/.tx-home/qs.log" 2>&1
+
+wallsearch(){  # wallsearch <termo> -> JSON: resultados SFW com miniaturas locais
+  local q="$*"
+  [ -n "$q" ] || { echo '[]'; return; }
+  mkdir -p "$C/thumbs"
+  python3 - "$q" "$C/thumbs" <<'PY'
+import json, os, sys
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+q, thumbs = sys.argv[1], sys.argv[2]
+UA = {"User-Agent": "tx-home/1.0 (Termux; wallpaper picker)"}
+url = ("https://wallhaven.cc/api/v1/search?q=%s&sorting=relevance&categories=111"
+       "&purity=100&atleast=1080x1080&page=1" % quote(q))
+try:
+    data = json.load(urlopen(Request(url, headers=UA), timeout=25)).get("data", [])
+except Exception:
+    print("[]"); raise SystemExit
+
+itens = []
+for it in data:
+    if it.get("dimension_x", 0) < 1080 or it.get("dimension_y", 0) < 1080:
+        continue
+    itens.append({
+        "id": it["id"], "file": it["path"], "w": it["dimension_x"], "h": it["dimension_y"],
+        "res": it["resolution"], "thumb": os.path.join(thumbs, it["id"] + ".jpg"),
+        "thumb_url": it["thumbs"]["large"],
+    })
+    if len(itens) >= 18:
+        break
+
+def baixar(it):
+    p = it["thumb"]
+    if os.path.exists(p):
+        return p
+    try:
+        with urlopen(Request(it["thumb_url"], headers=UA), timeout=20) as r, open(p + ".t", "wb") as f:
+            f.write(r.read())
+        os.replace(p + ".t", p)
+        return p
+    except Exception:
+        try: os.unlink(p + ".t")
+        except OSError: pass
+        return None
+
+with ThreadPoolExecutor(max_workers=6) as ex:
+    caminhos = list(ex.map(baixar, itens))
+print(json.dumps([{k: v for k, v in it.items() if k != "thumb_url"}
+                  for it, c in zip(itens, caminhos) if c]))
+PY
 }
-boot(){
-  for p in $(pgrep -f "tx-ctl boot"); do [ "$p" != "$$" ] && kill "$p" 2>/dev/null; done
-  tx-tema gen 2>/dev/null; xrdb -merge ~/.Xresources 2>/dev/null; xrdb -merge "$HOME/.cache/tx/Xtema" 2>/dev/null
-  if command -v hsetroot >/dev/null; then wallset; else xsetroot -solid '#191724'; fi
-  pkill -x picom; picom &
-  pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
-  timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; }
-  old=
-  while sleep 3; do
-    bar_start
-    r=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]* x [0-9]*\).*/\1/p')
-    [ -n "$old" ] && [ "$r" != "$old" ] && wallset
-    old=$r
+
+walldl(){  # walldl <url> <id> [larg] [alt] -> baixa e guarda em wallpapers-v/h
+  local url=$1 id=$2 t="$C/thumbs/dl-$2"
+  case $id in ''|*[!A-Za-z0-9]*) echo "id invalido" >&2; return 1;; esac
+  local ext=jpg; case $url in *.png*) ext=png;; esac
+  curl -fL --max-time 120 -A 'tx-home/1.0' -o "$t.$ext" "$url" || { rm -f "$t.$ext"; echo "falhou" >&2; return 1; }
+  local rw rh
+  read -r rw rh < <( (command -v magick || command -v identify) >/dev/null 2>&1 && \
+    { command -v magick >/dev/null && magick identify -format '%w %h' "$t.$ext" 2>/dev/null || identify -format '%w %h' "$t.$ext" 2>/dev/null; } )
+  if [ -z "${rw:-}" ] || [ -z "${rh:-}" ]; then rm -f "$t.$ext"; echo "imagem invalida" >&2; return 1; fi
+  local dir="$HOME/.config/wallpapers-h"
+  [ "$rh" -gt "$rw" ] && dir="$HOME/.config/wallpapers-v"
+  mkdir -p "$dir"
+  mv "$t.$ext" "$dir/wallhaven-$id.$ext"
+  echo "$dir/wallhaven-$id.$ext"
+}
+
+# ---- barra / sessão ----
+tags(){
+  local s; s=$(sig)
+  [ -n "$s" ] || { echo '{}'; return; }
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 4 mmsg get all-tags 2>/dev/null || echo '{}'
+}
+view(){
+  local s n; s=$(sig)
+  [ -n "$s" ] || return 0
+  n=$1; [ "$n" = "view" ] && n=$2
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 3 mmsg dispatch view,"$n",0 >/dev/null 2>&1
+}
+dispatch(){
+  local s; s=$(sig)
+  [ -n "$s" ] || return 0
+  [ "$1" = "dispatch" ] && shift
+  local o rc; o=$(MANGO_INSTANCE_SIGNATURE="$s" timeout 3 mmsg dispatch "$@" 2>&1); rc=$?
+  mkdir -p "$HOME/.tx-home"; echo "$(date +%T) rc=$rc dispatch $* :: $o" >> "$HOME/.tx-home/dispatch.log"
+  [ "$(stat -c %s "$HOME/.tx-home/dispatch.log" 2>/dev/null || echo 0)" -gt 50000 ] && tail -n 50 "$HOME/.tx-home/dispatch.log" > "$HOME/.tx-home/dispatch.log.t" && mv "$HOME/.tx-home/dispatch.log.t" "$HOME/.tx-home/dispatch.log"
+  return $rc
+}
+
+bar_start(){
+  [ -e "$C/safe" ] && export TX_SAFE=1   # tx-supervise: modo seguro = barra minima
+  # a barra de cada modo tem uma linha de comando própria; se sobrou a do outro
+  # modo (troca X11 <-> Wayland), encerra antes de subir a certa
+  if [ "$WL" = 1 ]; then
+    pgrep -f 'quickshell -c tx' >/dev/null && return
+    pkill -f 'shell-x11\.qml' 2>/dev/null
+    mkdir -p "$HOME/.tx-home"; cd "$HOME"
+    env QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software \
+      setsid -f quickshell -c tx </dev/null >"$HOME/.tx-home/qs.log" 2>&1
+  else
+    pgrep -f 'shell-x11\.qml' >/dev/null && return
+    pkill -f 'quickshell -c tx' 2>/dev/null
+    mkdir -p "$HOME/.tx-home"; cd "$HOME"
+    export I3SOCK=${I3SOCK:-$(i3 --get-socketpath 2>/dev/null)}
+    env -u GALLIUM_DRIVER -u MESA_GL_VERSION_OVERRIDE QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+      setsid -f quickshell -p "$HOME/.config/quickshell/tx/shell-x11.qml" </dev/null >"$HOME/.tx-home/qs.log" 2>&1
+  fi
+}
+reload_mango(){
+  [ "$WL" = 1 ] && [ -n "$(sig)" ] || return 0
+  MANGO_INSTANCE_SIGNATURE="$(sig)" timeout 5 mmsg dispatch reload_config >/dev/null 2>&1
+}
+closeall(){
+  if [ "$WL" = 1 ]; then
+    MANGO_INSTANCE_SIGNATURE="$(sig)" timeout 5 mmsg get all-clients 2>/dev/null | python3 -c '
+import sys,json
+try:
+    for c in json.load(sys.stdin).get("clients",[]):
+        print(c["id"])
+except Exception: pass' | while read -r id; do
+      [ -n "$id" ] && MANGO_INSTANCE_SIGNATURE="$(sig)" timeout 3 mmsg dispatch killclient client,"$id" >/dev/null 2>&1
+    done
+  else
+    i3-msg -q '[class="^(?!quickshell$|svkbd$).*$"] kill' 2>/dev/null
+  fi
+}
+# ---- gestos (o app tx-home escreve "up|down|left|right" em gesture.fifo; ver TouchRouter) ----
+GLOG="$HOME/.cache/tx/gesture.log"
+glog(){ [ -n "${TX_DEBUG:-}" ] && echo "$(date +%T) $*" >> "$GLOG"; return 0; }
+clients(){  # janelas abertas em JSON [{id,title,app,tag,icon}] (o overlay do Quickshell le isto)
+  local s; s=$(sig); [ -n "$s" ] || { echo '[]'; return; }
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 4 mmsg get all-clients 2>/dev/null | RAW="$C/clients.raw" DBG="${TX_DEBUG:-}" \
+    ICONS="${PREFIX:-}/share/icons/Papirus-Dark/48x48/apps" python3 -c '
+import sys, os, json
+t = sys.stdin.read()
+if os.environ.get("DBG"):
+    open(os.environ["RAW"], "w").write(t)
+try:
+    j = json.loads(t)
+    cs = j if isinstance(j, list) else j.get("clients", [])
+except Exception:
+    cs = []
+out = []
+for c in cs:
+    app = str(c.get("app_id") or c.get("appid") or c.get("class") or "")
+    title = str(c.get("title") or app or "janela")
+    if title in ("tx-painel", "tx-bar") or app in ("tx-painel", "tx-bar"): continue
+    icon = ""
+    for n in (app, app.lower()):
+        for e in (".svg", ".png"):
+            f = os.path.join(os.environ["ICONS"], n + e)
+            if n and not icon and os.path.isfile(f): icon = f
+    tag = c.get("tag", c.get("tags", ""))
+    out.append({"id": c.get("id"), "title": title, "app": app, "icon": icon, "tag": tag if isinstance(tag, (int, str)) else ""})
+print(json.dumps(out))'
+}
+focusedid(){
+  local s; s=$(sig); [ -n "$s" ] || return 1
+  MANGO_INSTANCE_SIGNATURE="$s" timeout 3 mmsg get focusing-client 2>/dev/null | python3 -c '
+import sys, json
+try:
+    j = json.load(sys.stdin); j = j.get("client", j) if isinstance(j, dict) else {}
+    print(j.get("id", ""))
+except Exception: pass'
+}
+curtag(){  # "atual total" (tags 1..N do monitor ativo)
+  tags | python3 -c '
+import sys, json
+try:
+    j = json.load(sys.stdin); l = j.get("all_tags") or j.get("tags") or []
+    t = l[0]["tags"] if l and "tags" in l[0] else l
+    a = [x["index"] for x in t if x.get("is_active") or x.get("active")]
+    print(a[0] if a else 1, max(x["index"] for x in t))
+except Exception: print("1 1")'
+}
+close(){ dispatch killclient client,"$1"; }
+focus(){  # focus <id> [tag]: vai para a tag da janela e foca
+  local id=$1 tg=${2:-}
+  case $tg in ''|*[!0-9]*) ;; *) dispatch view,"$tg",0;; esac
+  dispatch focusid,"$id" || dispatch focusid client,"$id"
+}
+gclose(){ local id; id=$(focusedid); glog "gclose id=$id"; if [ -n "$id" ]; then close "$id"; else dispatch killclient; fi; }
+wsrel(){  # wsrel -1|1: workspace anterior/proximo (sem dar a volta)
+  local c n t; read -r c n < <(curtag); t=$(( c + $1 ))
+  [ "$t" -ge 1 ] && [ "$t" -le "$n" ] || { glog "wsrel: $c -> $t fora de 1..$n"; return 0; }
+  dispatch view,"$t",0
+}
+gmove(){  # gmove -1|1: manda a janela focada para o workspace vizinho e acompanha
+  local c n t; read -r c n < <(curtag); t=$(( c + $1 ))
+  [ "$t" -ge 1 ] && [ "$t" -le "$n" ] || { glog "gmove: $c -> $t fora de 1..$n"; return 0; }
+  glog "gmove $c -> $t"
+  dispatch tagsilent,"$t",0 && dispatch view,"$t",0
+}
+overview(){ timeout 3 quickshell ipc -c tx call panel visao >/dev/null 2>&1; }
+gacao(){  # gacao <ação>: o que o gesto faz (Configurações > Gestos grava g_up/g_down/g_left/g_right)
+  case $1 in
+    fechar) gclose;;
+    overview) overview;;
+    ws_prox) wsrel 1;;
+    ws_ant) wsrel -1;;
+    mover_prox) gmove 1;;
+    mover_ant) gmove -1;;
+    painel|apps|notif|terminal|teclado|config) timeout 3 quickshell ipc -c tx call panel "$1" >/dev/null 2>&1;;
+    *) ;;   # nenhum
+  esac
+}
+gesturewatch(){  # bloqueia lendo o FIFO (sem polling): zero custo parado
+  local f="$PREFIX/var/run/tx-home/gesture.fifo" g
+  [ -p "$f" ] || { mkdir -p "${f%/*}"; mkfifo "$f"; }
+  exec 3<>"$f"
+  while read -r g <&3; do
+    glog "gesto $g"
+    case $g in up|down|left|right) gacao "$("$HOME/.local/bin/tx-visual" get "g_$g")";; esac   # padrão: up=overview down=fechar left=mover_prox right=mover_ant
   done
 }
 
+supervised(){ local p; p=$(cat "$HOME/.tx-home/supervise.pid" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+boot(){
+  say_timing "boot-start"
+  for p in $(pgrep -f "bash .*tx-ctl boot"); do
+    [ "$p" = "$$" ] && continue
+    # não mata a própria subshell do $( ): ela também tem o mesmo argv
+    [ "$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)" = "$$" ] && continue
+    kill "$p" 2>/dev/null
+  done
+  # barramento de sessão: o Quickshell usa para notificações/MPRIS
+  mkdir -p "$HOME/.cache"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$HOME/.cache/tx-bus"
+  pgrep -f 'dbus-daemon.*tx-bus' >/dev/null 2>&1 || {
+    rm -f "$HOME/.cache/tx-bus"
+    dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork 2>/dev/null
+  }
+  say_timing "boot-dbus"
+  if [ "$WL" = 1 ]; then
+    bar_start   # P2: a barra aparece antes de gerar tema/efeitos
+    say_timing "boot-barra"
+    pkill -f 'tx-ctl orientwatch' 2>/dev/null
+    setsid -f tx-ctl orientwatch </dev/null >/dev/null 2>&1
+    pkill -f 'tx-ctl gesturewatch' 2>/dev/null
+    setsid -f tx-ctl gesturewatch </dev/null >/dev/null 2>&1
+    supervised || setsid -f tx-supervise </dev/null >/dev/null 2>&1
+    pkill -f 'wl-paste.*tx-clip' 2>/dev/null
+    setsid -f tx-clip watch </dev/null >/dev/null 2>&1
+  fi
+  tx-tema gen 2>/dev/null
+( timeout 3 pactl info >/dev/null 2>&1 || { pkill -x pulseaudio; pulseaudio -D --exit-idle-time=-1 --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1"; } ) >/dev/null 2>&1 &
+  say_timing "boot-pulse"
+  pgrep -f notif-mirror >/dev/null || nohup notif-mirror </dev/null >/dev/null 2>&1 &
+  if [ "$WL" = 1 ]; then
+    say_timing "boot-mango"
+    tx-visual apply 2>/dev/null
+    reload_mango
+    wallset
+    old=$(screen)
+    while sleep 3; do
+      # o compositor morreu (ou foi reiniciado): sai e deixa o próximo mango
+      # rodar o exec_once de novo, em vez de tentar subir a barra sem display
+      pgrep -f "${PREFIX:-/data/data/com.termux/files/usr}/lib/mango-termux/mango" >/dev/null 2>&1 || exit 0
+      supervised || bar_start   # com o tx-supervise rodando, ele cuida do backoff da barra
+      r=$(screen)
+      if [ -n "$old" ] && [ "$r" != "$old" ]; then wallset; kbdreload; fi
+      old=$r
+    done
+  else
+    xrdb -merge ~/.Xresources 2>/dev/null; xrdb -merge "$C/Xtema" 2>/dev/null
+    if command -v hsetroot >/dev/null; then wallset; else xsetroot -solid '#191724'; fi
+    pkill -x picom; picom &
+    old=
+    while sleep 3; do
+      bar_start
+      r=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]* x [0-9]*\).*/\1/p')
+      [ -n "$old" ] && [ "$r" != "$old" ] && wallset
+      old=$r
+    done
+  fi
+  say_timing "boot-done"
+}
+
 case $1 in
-  boot|wallset|wallcache|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd) "$@";;
+  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|gacao|wallanim|wallposter|wallnext|wallanimado|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

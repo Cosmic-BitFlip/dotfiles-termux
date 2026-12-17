@@ -54,12 +54,12 @@ Item {
     id: caixa
     anchors.top: parent.top; width: parent.width; height: 52; radius: 16; color: raiz.cCartao
     Text { id: lupa; x: 16; anchors.verticalCenter: parent.verticalCenter; text: "\uf002"
-      font.family: raiz.fonte; font.pixelSize: 20; color: raiz.cRose }
+      font.family: raiz.fonte; font.pixelSize: Visual.fs(20); color: raiz.cRose }
     TextField {
       id: campo
       anchors { left: lupa.right; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 12 }
       placeholderText: "buscar app"; placeholderTextColor: raiz.cSub
-      font.family: raiz.fonte; font.pixelSize: 18; color: raiz.cTexto
+      font.family: raiz.fonte; font.pixelSize: Visual.fs(18); color: raiz.cTexto
       background: Item {}
       onTextChanged: raiz.busca = text
     }
@@ -80,10 +80,10 @@ Item {
             sourceSize.width: 112; sourceSize.height: 112 }
           Rectangle { anchors.fill: parent; radius: 16; color: raiz.cCartao; visible: modelData.icone === ""
             Text { anchors.centerIn: parent; text: modelData.nome.charAt(0).toUpperCase()
-              font.family: raiz.fonte; font.pixelSize: 26; color: raiz.cRose } }
+              font.family: raiz.fonte; font.pixelSize: Visual.fs(26); color: raiz.cRose } }
         }
         Text { width: grade.cellWidth - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-          text: modelData.nome; font.family: raiz.fonte; font.pixelSize: 13; color: raiz.cTexto }
+          text: modelData.nome; font.family: raiz.fonte; font.pixelSize: Visual.fs(13); color: raiz.cTexto }
       }
       MouseArea { anchors.fill: parent
         onClicked: { Quickshell.execDetached(["tx-ctl", "launch", modelData.nome, modelData.cmd]); raiz.lancou() } }

@@ -1,9 +1,11 @@
-// tx-home: barra + painel (Quickshell no i3/X11). Dados e ações vêm do tx-ctl.
+// tx-home: barra + painel (Quickshell no mango/Wayland). Dados e ações vêm do tx-ctl.
+// Os painéis são layer-shell (PanelWindow); workspaces e janelas falam com o mango via mmsg.
 import Quickshell
-import Quickshell.I3
+import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
 import QtQuick.Controls
+import QtQml.Models
 import Qt.labs.folderlistmodel
 
 ShellRoot {
@@ -16,6 +18,8 @@ PanelWindow {
   property real   esc: ico / 22
   property string fonte: "JetBrainsMono Nerd Font"
   property color  cFundo: Qt.rgba(Tema.base.r, Tema.base.g, Tema.base.b, Visual.opac / 100)
+  property color  cFundoPainel: Qt.rgba(Tema.base.r, Tema.base.g, Tema.base.b, Visual.opac_painel / 100)
+  property color  cFundoApps: Qt.rgba(Tema.base.r, Tema.base.g, Tema.base.b, Visual.opac_apps / 100)
   property color  cCartao: Tema.overlay
   property color  cTexto: Tema.text
   property color  cSub: Tema.subtle
@@ -25,39 +29,74 @@ PanelWindow {
   property color  cWs: Tema.destaque(Visual.wscor)      // workspaces
   property color  cFoam: Tema.foam
   property color  cLove: Tema.love
-  // ordem das abas: mude a ordem dos blocos dentro do SwipeView
+  property string mmsg: (Quickshell.env("PREFIX") || "/data/data/com.termux/files/usr") + "/bin/mmsg"
+  property string ctl: (Quickshell.env("HOME") || "/data/data/com.termux/files/home") + "/.local/bin/tx-ctl"
   // ------------------------------------------
 
   property bool   aberto: false
+  // fechar o painel tambem fecha a busca (e esconde o teclado virtual)
+  onAbertoChanged: if (!aberto && cfg.busca) cfg.busca = false
   property bool   appsAberto: false
+  property bool   visaoAberta: false
+  property var    janelas: []
   property int    pgFerr: 0     // ordem das páginas do painel: mude aqui e a ordem dos blocos no SwipeView
   property int    pgClima: 1
   property int    pgMidia: 2
   property int    pgRec: 3
   property var    dirs: [{ t: "\uf062", v: "up" }, { t: "\uf063", v: "down" }, { t: "\uf060", v: "left" }, { t: "\uf061", v: "right" }]
-  property string vista: "paginas"      // paginas | calendario | config
-  property int    painelAltura: vista === "config" ? 520 : vista === "notif" ? 480 : 340
+  property string vista: "paginas"      // paginas | calendario | config | janela | notif
+  property int    painelAltura: vista === "config" ? 520 : vista === "notif" ? 480 : (cfg.busca || cfg.sub === "wall") ? 560 : 340
   property var    agora: new Date()
   property var    wth: dado(dClima.texto)
   property var    bt: dado(dBat.texto)
   property var    sy: dado(dSis.texto)
   property var    tg: dado(dTog.texto)
   property var    wf: dado(dWifi.texto)
-  property bool   pausado: false        // não perturbar (só em memória)
+  property bool   pausado: Visual.dnd === 1   // não perturbar (Configurações > Notificações)
   property int    volPop: 0             // volume mostrado no popup
   property bool   volVisivel: false
+  property var    tagsAtivos: []        // índices de tags visíveis (mango)
+  property var    tagsOcupados: []      // índices de tags com janelas
+  property int    ordemVista: ({ paginas: 0, janela: 1, notif: 2, calendario: 3, config: 4 })[vista]
+  readonly property var todosEsq: ["menu", "ws", "kbd"]
+  readonly property var todosDir: ["janela", "sino", "clima", "bat", "hora"]
+  readonly property var nomesItens: ({ menu: "menu de apps", ws: "workspaces", kbd: "teclado", janela: "janela / layout", sino: "notificações", clima: "clima", bat: "bateria", hora: "relógio" })
+  ListModel { id: modEsq }
+  ListModel { id: modDir }
 
+  WlrLayershell.namespace: "tx-bar"
+  WlrLayershell.layer: WlrLayer.Top
   anchors { top: Visual.pos !== "base"; bottom: Visual.pos === "base"; left: true; right: true }
   implicitHeight: altura
-  exclusiveZone: altura                 // o painel cobre as janelas, não empurra
+  exclusiveZone: altura                 // reserva o espaço da barra
   color: "transparent"
+  focusable: false
   onWidthChanged: orient.restart()      // a tela girou: troca o wallpaper na hora
+
+  Process { id: pJan; command: [bar.ctl, "clients"]
+    stdout: StdioCollector { onStreamFinished: { bar.janelas = bar.lerNotifs(text); bar.aberto = false; bar.appsAberto = false; bar.visaoAberta = true } } }
 
   function dado(t) { try { return JSON.parse(t) } catch (e) { return ({}) } }
   function lerNotifs(t) { try { return JSON.parse(t) } catch (e) { return [] } }
   function iconeBateria(p, s) {
     if (s === "CHARGING") return "\uf0e7"
     return p > 87 ? "\uf240" : p > 62 ? "\uf241" : p > 37 ? "\uf242" : p > 12 ? "\uf243" : "\uf244"
+  }
+  // lê "tx-ctl tags" (mmsg) e guarda as tags ativas/ocupadas
+  function lerTags(t) {
+    try {
+      var j = JSON.parse(t)
+      var lista = j.all_tags || j.tags || []
+      var tags = []
+      if (lista.length && lista[0].tags) tags = lista[0].tags
+      else if (lista.length && lista[0].index !== undefined) tags = lista
+      var a = [], o = []
+      for (var i = 0; i < tags.length; i++) {
+        if (tags[i].is_active || tags[i].active) a.push(tags[i].index)
+        if ((tags[i].client_count || tags[i].clients || 0) > 0) o.push(tags[i].index)
+      }
+      bar.tagsAtivos = a; bar.tagsOcupados = o
+    } catch (e) { }
   }
   // abre/fecha o painel numa vista (e numa aba, se pag for dado)
   function mostrar(v, pag) {
@@ -72,20 +111,43 @@ PanelWindow {
     if (k === "pos" || k === "alt") Quickshell.execDetached(["sh", "-c", "sleep 0.4; pkill -x quickshell"])
   }
   function hora() { return Qt.formatTime(agora, Visual.relogio === "12h" ? "h:mm AP" : Visual.relogio === "seg" ? "HH:mm:ss" : "HH:mm") }
-  function posJanela(titulo, alturaJ) {
-    var h = bar.screen ? bar.screen.height : 1640
-    var y = Visual.pos === "base" ? h - bar.altura - 8 - alturaJ : bar.altura + 8
-    I3.dispatch('[title="^' + titulo + '$"] move position 8 px ' + y + ' px')
-    Quickshell.execDetached(["tx-kbdfix", titulo, String(alturaJ)])
+  function irTag(n) {
+    bar.tagsAtivos = [n]
+    Quickshell.execDetached([bar.ctl, "view", String(n)])
+    atualizaTag.restart()
   }
-  Timer { id: posP; interval: 150; onTriggered: bar.posJanela("tx-painel", 560) }
-  Timer { id: posA; interval: 150; onTriggered: bar.posJanela("tx-apps", 700) }
+  function alternarDnd() { bar.visual("dnd", pausado ? 0 : 1) }
+  // itens da barra: "a,b,!c" -> [{k, on}] (só chaves válidas; o que faltar entra no fim, ligado)
+  function lerOrdem(s, todos) {
+    var r = [], vistos = {}
+    String(s).split(",").forEach(function (x) {
+      x = x.trim(); var on = x.charAt(0) !== "!"; if (!on) x = x.slice(1)
+      if (todos.indexOf(x) >= 0 && !vistos[x]) { vistos[x] = 1; r.push({ k: x, on: on }) }
+    })
+    todos.forEach(function (k) { if (!vistos[k]) r.push({ k: k, on: true }) })
+    return r
+  }
+  function gravarOrdem(chave, a) { visual(chave, a.map(function (x) { return (x.on ? "" : "!") + x.k }).join(",")) }
+  function moverItem(chave, todos, i, d) {
+    var a = lerOrdem(Visual[chave], todos), j = i + d
+    if (j < 0 || j >= a.length) return
+    var t = a[i]; a[i] = a[j]; a[j] = t; gravarOrdem(chave, a)
+  }
+  function alternarItem(chave, todos, i) { var a = lerOrdem(Visual[chave], todos); a[i].on = !a[i].on; gravarOrdem(chave, a) }
+  function refazerBarra() {
+    modEsq.clear(); lerOrdem(Visual.esq_itens, todosEsq).forEach(function (x) { if (x.on) modEsq.append({ k: x.k }) })
+    modDir.clear(); lerOrdem(Visual.dir_itens, todosDir).forEach(function (x) { if (x.on) modDir.append({ k: x.k }) })
+  }
+  Component.onCompleted: refazerBarra()
+  Connections { target: Visual
+    function onEsq_itensChanged() { bar.refazerBarra() }
+    function onDir_itensChanged() { bar.refazerBarra() } }
   function aplicarWallpaper(arquivo, destino) {
     Quickshell.execDetached(["sh", "-c", 'mkdir -p "$HOME/.config/tx" && echo "$1" > "$HOME/.config/tx/wall-$2" && tx-ctl wallset', "sh", arquivo, destino])
   }
 
   // ---------- componentes reutilizáveis ----------
-  component Txt: Text { color: bar.cTexto; font.family: bar.fonte; font.pixelSize: 18 }
+  component Txt: Text { color: bar.cTexto; font.family: bar.fonte; font.pixelSize: Visual.fs(18) }
 
   component Icone: Item {              // botão só com ícone
     property string glifo: ""
@@ -134,38 +196,74 @@ PanelWindow {
     property int cada: 10000
     property bool ativo: true
     property string texto: ""
+    signal recebeu(string t)
     function atualizar() { proc.running = true }
     onAtivoChanged: if (ativo) atualizar()
     Process {
       id: proc
       command: d.comando
       running: true
-      stdout: StdioCollector { onStreamFinished: d.texto = text }
+      stdout: StdioCollector { onStreamFinished: { d.texto = text; d.recebeu(text) } }
     }
     Timer { interval: d.cada; running: d.ativo; repeat: true; onTriggered: d.atualizar() }
   }
 
-  component Tira: ListView {           // tira de wallpapers de uma pasta
+  // vista do painel (calendário, janela, notificações, configurações...): some e entra com a transição escolhida
+  component Vista: Item {
+    id: vs
+    property string nome: ""
+    property int ordem: 0
+    readonly property bool ativa: bar.vista === nome
+    enabled: ativa
+    opacity: ativa ? 1 : 0
+    visible: opacity > 0.01
+    scale: Visual.escT(ativa)
+    transform: Translate { x: (vs.ordem < bar.ordemVista ? -1 : 1) * Visual.offX(vs.ativa)
+      Behavior on x { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } } }
+    Behavior on opacity { NumberAnimation { duration: Visual.durT(); easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } }
+  }
+
+  component Tira: ListView {           // tira de wallpapers de uma pasta (estáticos e animados, com selo)
     id: tira
     property string pasta: ""          // pasta dentro de ~/.config
     property string destino: ""        // v ou h: ~/.config/tx/wall-<destino> guarda a escolha
     property int larg: 110
     property int alt: 190
     property string sel: ""
+    property var anim: ({})            // arquivo -> miniatura, só dos animados ("-" = sem miniatura)
+    property bool ativa: bar.aberto && cfg.sub === "wall"
+    onAtivaChanged: if (ativa) pAnim.running = true
     Process { running: true; command: ["sh", "-c", 'cat "$HOME/.config/tx/wall-' + tira.destino + '" 2>/dev/null']
       stdout: StdioCollector { onStreamFinished: tira.sel = text.trim() } }
+    Process { id: pAnim; running: true; command: [bar.ctl, "wallanim", tira.pasta]
+      stdout: StdioCollector { onStreamFinished: {
+        var m = ({}); text.split("\n").forEach(function (l) { var p = l.split("\t"); if (p[0]) m[p[0]] = p[1] || "-" })
+        tira.anim = m } } }
     height: alt; orientation: ListView.Horizontal; spacing: 10; clip: true
     model: FolderListModel {
       folder: "file://" + Quickshell.env("HOME") + "/.config/" + tira.pasta
-      nameFilters: ["*.jpg", "*.jpeg", "*.png"]; showDirs: false
+      nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.gif", "*.webp", "*.apng", "*.mp4", "*.webm", "*.mkv", "*.mov"]; showDirs: false
     }
     delegate: Rectangle {
+      id: cel
       required property url fileUrl
       required property string filePath
+      required property string fileName
+      readonly property bool animado: tira.anim[filePath] !== undefined
+      readonly property string miniatura: animado ? (tira.anim[filePath] === "-" ? "" : "file://" + tira.anim[filePath]) : String(fileUrl)
       width: tira.larg; height: tira.alt; radius: 14; color: bar.cCartao
       border.width: 3; border.color: tira.sel === filePath ? bar.cRose : bar.cCartao
-      Image { anchors.fill: parent; anchors.margins: 2; source: parent.fileUrl; asynchronous: true
+      Image { visible: cel.miniatura !== ""; anchors.fill: parent; anchors.margins: 2; source: cel.miniatura; asynchronous: true
         fillMode: Image.PreserveAspectCrop; sourceSize.width: tira.larg * 2; sourceSize.height: tira.alt * 2 }
+      Txt { visible: cel.miniatura === ""; anchors.centerIn: parent; text: "\uf03d"; color: bar.cMudo; font.pixelSize: 30 }
+      Rectangle {                      // selo: animado (cor de destaque + formato) ou estático (imagem)
+        anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 6
+        height: 24; width: selo.implicitWidth + 14; radius: 12
+        color: cel.animado ? bar.cRose : Qt.rgba(0, 0, 0, 0.55)
+        Txt { id: selo; anchors.centerIn: parent; font.pixelSize: Visual.fs(12); font.bold: true
+          color: cel.animado ? Tema.base : bar.cTexto
+          text: cel.animado ? "\uf04b " + cel.fileName.split(".").pop().toUpperCase() : "\uf03e" } }
       MouseArea { anchors.fill: parent; onClicked: { tira.sel = parent.filePath; bar.aplicarWallpaper(parent.filePath, tira.destino) } }
     }
   }
@@ -175,29 +273,100 @@ PanelWindow {
     property string titulo: ""
     property string chave: ""          // chave em ~/.config/tx/visual
     property var atual: ""
+    property var padrao: undefined     // se dado, aparece o botão de restaurar quando atual != padrao
     property var opcoes: []            // [{ t: "texto", v: valor, c: cor opcional }]
     width: parent ? parent.width : 0; spacing: 6
-    Txt { text: esc.titulo; color: bar.cSub; font.pixelSize: 16; width: parent.width; wrapMode: Text.Wrap }
+    Item { width: parent.width; height: tit.implicitHeight
+      Txt { id: tit; width: parent.width - 34; text: esc.titulo; color: bar.cSub; font.pixelSize: Visual.fs(16); wrapMode: Text.Wrap }
+      Txt { visible: esc.padrao !== undefined && String(esc.atual) !== String(esc.padrao); text: "\uf0e2"; color: bar.cMudo
+        anchors.right: parent.right; anchors.top: parent.top; font.pixelSize: Visual.fs(18)
+        MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: bar.visual(esc.chave, esc.padrao) } } }
     Flow { width: parent.width; spacing: 8
       Repeater { model: esc.opcoes
         Rectangle { required property var modelData
-          width: Math.max(88, rot.implicitWidth + 28 + (modelData.c ? 26 : 0)); height: 48; radius: 16
+          width: modelData.t === "" ? 64 : Math.max(88, rot.implicitWidth + 28 + (modelData.c ? 26 : 0)); height: 48; radius: 16
           color: String(esc.atual) === String(modelData.v) ? bar.cPine : bar.cCartao
           Row { anchors.centerIn: parent; spacing: 8
-            Rectangle { visible: !!modelData.c; width: 18; height: 18; radius: 9; color: modelData.c ? modelData.c : "transparent" }
-            Txt { id: rot; text: modelData.t; font.pixelSize: 17 } }
+            Rectangle { visible: !!modelData.c; width: modelData.t === "" ? 28 : 18; height: width; radius: width / 2; color: modelData.c ? modelData.c : "transparent"
+              border.width: modelData.t === "" && String(esc.atual) === String(modelData.v) ? 3 : 0; border.color: bar.cTexto }
+            Txt { id: rot; visible: modelData.t !== ""; text: modelData.t; font.pixelSize: Visual.fs(17) } }
           MouseArea { anchors.fill: parent; onClicked: bar.visual(esc.chave, modelData.v) } } } }
   }
 
-  component Pagina: Flickable {        // página rolável das configurações; os filhos entram numa coluna
+  component Ajuste: Column {           // slider numérico: grava ao soltar; ↺ volta ao padrão
+    id: aj
+    property string titulo: ""
+    property string chave: ""
+    property real de: 0
+    property real ate: 100
+    property real passo: 1
+    property string suf: ""
+    property real atual: 0
+    property real padrao: 0
+    width: parent ? parent.width : 0; spacing: 2
+    Item { width: parent.width; height: Math.max(ajt.implicitHeight, 26)
+      Txt { id: ajt; width: parent.width - 150; text: aj.titulo; color: bar.cSub; font.pixelSize: Visual.fs(16); wrapMode: Text.Wrap }
+      Row { anchors.right: parent.right; spacing: 10
+        Txt { text: Math.round(sl.pressed ? sl.value : aj.atual) + aj.suf; color: bar.cRose; font.bold: true; font.pixelSize: Visual.fs(16) }
+        Txt { visible: aj.atual !== aj.padrao; text: "\uf0e2"; color: bar.cMudo; font.pixelSize: Visual.fs(18)
+          MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: bar.visual(aj.chave, aj.padrao) } } } }
+    Barra { id: sl; width: parent.width; from: aj.de; to: aj.ate; stepSize: aj.passo; snapMode: Slider.SnapAlways; value: aj.atual
+      onPressedChanged: if (!pressed) bar.visual(aj.chave, Math.round(value)) }
+  }
+
+  component Linha: Column {            // uma linha do Catalogo: slider, botões ou atalho para uma página
+    id: ln
+    property var d: ({})
+    property bool mostraPg: false
+    width: parent ? parent.width : 0; spacing: 4
+    Txt { visible: ln.mostraPg && ln.d.tipo !== "pg"; text: Catalogo.titulo(ln.d.pg); color: bar.cMudo; font.pixelSize: Visual.fs(12) }
+    Ajuste { visible: ln.d.tipo === "slide"; titulo: ln.d.t; chave: ln.d.k; de: ln.d.de; ate: ln.d.ate; passo: ln.d.passo; suf: ln.d.suf
+      atual: Number(Visual[ln.d.k]); padrao: Number(Visual.padroes[ln.d.k]) }
+    Escolha { visible: ln.d.tipo === "opc"; titulo: ln.d.t; chave: ln.d.k; atual: Visual[ln.d.k]; padrao: Visual.padroes[ln.d.k]; opcoes: ln.d.opcoes }
+    Icone { visible: ln.d.tipo === "pg"; glifo: ln.d.g + "  " + ln.d.t; largura: ln.width; alto: 60; tamanho: 22; fundo: bar.cCartao
+      onToque: cfg.sub = ln.d.sub }
+  }
+
+  component OrdemEditor: Column {      // ordem e visibilidade dos itens de um lado da barra
+    id: oe
+    property string titulo: ""
+    property string chave: ""
+    property var todos: []
+    readonly property var lista: bar.lerOrdem(Visual[chave], todos)
+    width: parent ? parent.width : 0; spacing: 6
+    Txt { text: oe.titulo; color: bar.cSub; font.pixelSize: Visual.fs(16); width: parent.width; wrapMode: Text.Wrap }
+    Repeater { model: oe.lista
+      Rectangle { required property var modelData; required property int index
+        width: oe.width; height: 52; radius: 14; color: bar.cCartao; opacity: modelData.on ? 1 : 0.55
+        Txt { x: 14; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Visual.fs(17); text: bar.nomesItens[modelData.k] || modelData.k }
+        Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+          Icone { glifo: "\uf062"; largura: 56; alto: 48; tamanho: 18; cor: index > 0 ? bar.cTexto : bar.cMudo; onToque: bar.moverItem(oe.chave, oe.todos, index, -1) }
+          Icone { glifo: "\uf063"; largura: 56; alto: 48; tamanho: 18; cor: index < oe.lista.length - 1 ? bar.cTexto : bar.cMudo; onToque: bar.moverItem(oe.chave, oe.todos, index, 1) }
+          Icone { glifo: modelData.on ? "\uf06e" : "\uf070"; largura: 56; alto: 48; tamanho: 20; cor: modelData.on ? bar.cRose : bar.cMudo; onToque: bar.alternarItem(oe.chave, oe.todos, index) } } } }
+  }
+
+  component Pagina: Flickable {        // página rolável das configurações (nome = valor de cfg.sub); os filhos entram numa coluna
+    id: pg
+    property string nome: ""
+    readonly property bool mostra: cfg.sub === nome
     default property alias itens: col.data
     anchors.top: cabCfg.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
     width: parent.width; clip: true; contentHeight: col.height; boundsBehavior: Flickable.StopAtBounds
+    enabled: mostra
+    opacity: mostra ? 1 : 0
+    visible: opacity > 0.01
+    scale: Visual.escT(mostra)
+    transform: Translate { x: (pg.nome === "" ? -1 : 1) * Visual.offX(pg.mostra)
+      Behavior on x { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } } }
+    Behavior on opacity { NumberAnimation { duration: Visual.durT(); easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } }
     Column { id: col; width: parent.width; spacing: 14 }
   }
 
   // ---------- dados (só consulta o que está visível) ----------
   Timer { interval: Visual.relogio === "seg" ? 1000 : 10000; running: true; repeat: true; onTriggered: bar.agora = new Date() }
+  Dados { id: dTags;  comando: [bar.ctl, "tags"]; cada: 800; function onRecebeu(t) { bar.lerTags(t) } }
+  Timer { id: atualizaTag; interval: 250; repeat: false; onTriggered: dTags.atualizar() }
   Dados { id: dBat;   comando: ["tx-ctl", "bat"];     cada: 60000 }
   Dados { id: dClima; comando: ["tx-ctl", "weather"]; cada: 1200000 }
   Dados { id: dSis;   comando: ["tx-ctl", "sys"];     cada: 5000; ativo: bar.aberto }
@@ -205,12 +374,9 @@ PanelWindow {
   Dados { id: dBri;   comando: ["tx-ctl", "bri"];     cada: 4000; ativo: bar.aberto }
   Dados { id: dTog;   comando: ["tx-ctl", "toggles"]; cada: 4000; ativo: bar.aberto }
   Dados { id: dGpu;   comando: ["tx-gpu", "show"];    cada: 600000; ativo: bar.aberto && cfg.sub === "sessao" }
-  Timer { id: rGpu; interval: 500; onTriggered: dGpu.atualizar() }
-  Timer { id: refresca; interval: 1000; onTriggered: dTog.atualizar() }
   Dados { id: dWifi;  comando: ["tx-ctl", "wifi"];    cada: 15000; ativo: bar.aberto }
 
-
-  Timer { id: orient; interval: 150; onTriggered: Quickshell.execDetached(["tx-ctl", "wallset"]) }
+  Timer { id: orient; interval: 150; onTriggered: Quickshell.execDetached(["tx-ctl", "orient"]) }
   Timer { id: recVis; interval: 1500; onTriggered: Visual.recarregar() }
 
   // ---------- barra ----------
@@ -226,27 +392,40 @@ PanelWindow {
     Behavior on color { ColorAnimation { duration: 250 } }
 
     Row { id: esq; anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-      Icone { alto: bar.altura - 12; glifo: Visual.menu; cor: bar.cRose; tamanho: bar.ico + 4; largura: Math.round(52 * bar.esc)
-        onToque: { bar.aberto = false; bar.appsAberto = !bar.appsAberto } }
-      Repeater {                       // workspaces: o estilo vem de Configurações > Barra
-        model: Visual.wsn
-        Item { required property int index
-          property bool ativo: I3.focusedWorkspace && I3.focusedWorkspace.number === index + 1
-          property bool texto: Visual.ws === "numeros" || Visual.ws === "glifos"
-          width: texto ? 40 : 38; height: bar.altura - 12
-          Rectangle { visible: !parent.texto; anchors.centerIn: parent
-            width: Visual.ws === "pilula" ? (parent.ativo ? 30 : 14) : Visual.ws === "pontos" ? (parent.ativo ? 16 : 11) : 24
-            height: Visual.ws === "linhas" ? 4 : Visual.ws === "pilula" ? 14 : width
-            radius: height / 2; color: parent.ativo ? bar.cWs : bar.cMudo
-            Behavior on width { NumberAnimation { duration: 120 } } }
-          Txt { visible: parent.texto; anchors.centerIn: parent; font.bold: parent.ativo
-            font.pixelSize: parent.ativo ? bar.ico + 2 : bar.ico - 2; color: parent.ativo ? bar.cWs : bar.cMudo
-            text: Visual.ws === "numeros" ? String(parent.index + 1) : (["\uf015", "\uf120", "\uf0ac", "\uf001", "\uf1fc", "\uf03e"][parent.index] || String(parent.index + 1)) }
-          MouseArea { anchors.fill: parent; onClicked: I3.dispatch("workspace number " + (parent.index + 1)) } }
-      }
-      Item { width: 10; height: bar.altura - 12 }   // folga: o teclado fica longe dos workspaces
-      Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf11c"; largura: Math.round(60 * bar.esc); fundo: bar.cCartao
+      Repeater { model: modEsq                // ordem e itens: Configurações > Barra
+        delegate: DelegateChooser { role: "k"
+          DelegateChoice { roleValue: "menu"
+            Icone { alto: bar.altura - 12; glifo: Visual.menu; cor: bar.cRose; tamanho: bar.ico + 4; largura: Math.round(52 * bar.esc)
+              onToque: { bar.aberto = false; bar.appsAberto = !bar.appsAberto } }
+          }
+          DelegateChoice { roleValue: "ws"
+            Row { spacing: 2
+          Repeater {                       // workspaces (tags do mango)
+            model: Visual.wsn
+            Item { required property int index
+              property bool ativo: bar.tagsAtivos.indexOf(index + 1) >= 0
+              property bool ocupado: bar.tagsOcupados.indexOf(index + 1) >= 0
+              property bool texto: Visual.ws === "numeros" || Visual.ws === "glifos"
+              width: texto ? 40 : 38; height: bar.altura - 12
+              Rectangle { visible: !parent.texto; anchors.centerIn: parent
+                width: Visual.ws === "pilula" ? (parent.ativo ? 30 : 14) : Visual.ws === "pontos" ? (parent.ativo ? 16 : 11) : 24
+                height: Visual.ws === "linhas" ? 4 : Visual.ws === "pilula" ? 14 : width
+                radius: height / 2; color: parent.ativo ? bar.cWs : parent.ocupado ? bar.cTexto : bar.cMudo
+                Behavior on width { NumberAnimation { duration: 120 } } }
+              Txt { visible: parent.texto; anchors.centerIn: parent; font.bold: parent.ativo
+                font.pixelSize: parent.ativo ? bar.ico + 2 : bar.ico - 2; color: parent.ativo ? bar.cWs : parent.ocupado ? bar.cTexto : bar.cMudo
+                text: Visual.ws === "numeros" ? String(parent.index + 1) : (["\uf015", "\uf120", "\uf0ac", "\uf001", "\uf1fc", "\uf03e"][parent.index] || String(parent.index + 1)) }
+              MouseArea { anchors.fill: parent; onClicked: bar.irTag(parent.index + 1) } }
+          }
+              Item { width: 10; height: bar.altura - 12 }   // folga: o teclado fica longe dos workspaces
+            }
+          }
+          DelegateChoice { roleValue: "kbd"
+            Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf11c"; largura: Math.round(60 * bar.esc); fundo: bar.cCartao
         onToque: Quickshell.execDetached(["tx-ctl", "kbd"]) }
+          }
+        }
+      }
     }
 
     Rectangle {                        // contorno do recorte da câmera: só aparece em Configurações > Barra
@@ -255,31 +434,198 @@ PanelWindow {
       color: "transparent"; border.width: 2; border.color: bar.cLove }
 
     Row { id: dir; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
-      Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf24d"; largura: Math.round(42 * bar.esc); onToque: { if (!janelaPainel.visible) Quickshell.execDetached(["i3-msg", "-q", "mark tx_alvo"]); bar.mostrar("janela") } }
-      Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: Math.round(42 * bar.esc); cor: bar.pausado ? bar.cLove : bar.cTexto; onToque: bar.mostrar("notif") }
-      Chip { visible: Visual.clima === 1; glifo: "\uf0c2"; valor: (bar.wth.t || "?").replace("+", "").replace("C", ""); cor: bar.cFoam; onToque: bar.mostrar("paginas", bar.pgClima) }
-      Chip { glifo: bar.iconeBateria(bar.bt.p, bar.bt.s); valor: Visual.bat === 1 ? (bar.bt.p || 0) + "%" : ""
+      Repeater { model: modDir
+        delegate: DelegateChooser { role: "k"
+          DelegateChoice { roleValue: "janela"
+        Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf24d"; largura: Math.round(42 * bar.esc); onToque: bar.mostrar("janela") }
+          }
+          DelegateChoice { roleValue: "sino"
+        Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: Math.round(42 * bar.esc); cor: bar.pausado ? bar.cLove : bar.cTexto; onToque: bar.mostrar("notif") }
+          }
+          DelegateChoice { roleValue: "clima"
+        Chip { visible: Visual.clima === 1; glifo: "\uf0c2"; valor: (bar.wth.t || "?").replace("+", "").replace("C", ""); cor: bar.cFoam; onToque: bar.mostrar("paginas", bar.pgClima) }
+          }
+          DelegateChoice { roleValue: "bat"
+        Chip { glifo: bar.iconeBateria(bar.bt.p, bar.bt.s); valor: Visual.bat === 1 ? (bar.bt.p || 0) + "%" : ""
         cor: bar.bt.s === "CHARGING" ? bar.cFoam : (bar.bt.p <= 20 ? bar.cLove : bar.cTexto)
         onToque: bar.mostrar("paginas", bar.pgRec) }
-      Chip { glifo: ""; valor: bar.hora(); onToque: bar.mostrar("calendario") }
+          }
+          DelegateChoice { roleValue: "hora"
+        Chip { glifo: ""; valor: bar.hora(); onToque: bar.mostrar("calendario") }
+          }
+        }
+      }
     }
   }
 }
 
-  IpcHandler {                         // chamado pelo tx-ctl volstep (teclas de volume do X)
+  // ---------- papel de parede (o tx-ctl grava ~/.cache/tx/wallpaper: linha 1 = arquivo, linha 2 = miniatura do vídeo) ----------
+  PanelWindow {
+    id: fundo
+    WlrLayershell.namespace: "tx-fundo"
+    WlrLayershell.layer: WlrLayer.Background
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusiveZone: 0
+    focusable: false
+    color: "transparent"
+    mask: Region { item: vazioFundo }   // fundo não intercepta toque
+    Item { id: vazioFundo }
+    property string fonte: ""
+    property string alvoAnim: ""          // arquivo animado tocado por cima da imagem estática ("" = nenhum)
+    property real escIni: 1.045
+    property real xIni: 0
+    readonly property bool pausar: Visual.wp_pausa === 1 && (bar.aberto || bar.appsAberto || bar.visaoAberta)
+
+    Rectangle { anchors.fill: parent; color: Tema.base }
+
+    Image {                               // imagem antiga: sai em fade
+      id: wpA
+      anchors.fill: parent; fillMode: Image.PreserveAspectCrop
+      asynchronous: true; cache: true; opacity: 0
+    }
+    Image {                               // imagem nova: entra em fade (+ zoom ou deslize, conforme Visual.wp_trans)
+      id: wpB
+      anchors.fill: parent; fillMode: Image.PreserveAspectCrop
+      asynchronous: true; cache: true; opacity: 0
+      transformOrigin: Item.Center
+      transform: Translate { id: trB }
+    }
+    AnimatedImage {                       // gif / webp / apng animados, por cima da imagem estática
+      id: wpAni
+      anchors.fill: parent; fillMode: Image.PreserveAspectCrop
+      cache: false; opacity: 0; visible: String(source) !== ""
+      playing: !fundo.pausar
+      onStatusChanged: if (status === Image.Ready) revelaAni.restart()
+    }
+    NumberAnimation { id: revelaAni; target: wpAni; property: "opacity"; to: 1; duration: 400 }
+    Loader {                              // vídeo (mp4 / webm): arquivo à parte, precisa do QtMultimedia
+      id: wpVid
+      anchors.fill: parent; active: false; source: "FundoVideo.qml"; opacity: 0
+      property string alvo: ""
+      onStatusChanged: if (status === Loader.Error) console.log("tx: wallpaper em video indisponivel (falta o QtMultimedia?)")
+    }
+    Binding { target: wpVid.item; property: "fonte"; value: wpVid.alvo; when: wpVid.item !== null }
+    Binding { target: wpVid.item; property: "tocando"; value: !fundo.pausar; when: wpVid.item !== null }
+    Connections { target: wpVid.item; ignoreUnknownSignals: true; function onPronto() { revelaVid.restart() } }
+    NumberAnimation { id: revelaVid; target: wpVid; property: "opacity"; to: 1; duration: 400 }
+
+    ParallelAnimation {
+      id: fade
+      NumberAnimation { target: wpA; property: "opacity"; to: 0; duration: Visual.wp_dur; easing.type: Easing.InOutQuad }
+      NumberAnimation { target: wpB; property: "opacity"; to: 1; duration: Visual.wp_dur; easing.type: Easing.OutCubic }
+      NumberAnimation { target: wpB; property: "scale"; from: fundo.escIni; to: 1; duration: Math.round(Visual.wp_dur * 1.45); easing.type: Easing.OutCubic }
+      NumberAnimation { target: trB; property: "x"; from: fundo.xIni; to: 0; duration: Visual.wp_dur; easing.type: Easing.OutCubic }
+      onFinished: { wpA.source = wpB.source; wpA.opacity = 1; wpB.opacity = 0; wpB.scale = 1; trB.x = 0; fundo.ligarAnim() }
+    }
+
+    function tipo(u) {                    // "img" = animado que o AnimatedImage toca, "vid" = vídeo, "" = estático
+      var e = String(u).split("?")[0].split(".").pop().toLowerCase()
+      return (e === "gif" || e === "apng" || e === "webp") ? "img" : (e === "mp4" || e === "webm" || e === "mkv" || e === "mov") ? "vid" : ""
+    }
+    function paraAnim() {
+      revelaAni.stop(); revelaVid.stop()
+      wpAni.opacity = 0; wpAni.source = ""
+      wpVid.opacity = 0; wpVid.active = false; wpVid.alvo = ""
+    }
+    function ligarAnim() {
+      if (alvoAnim === "") return
+      if (tipo(alvoAnim) === "img") wpAni.source = alvoAnim
+      else { wpVid.alvo = alvoAnim; wpVid.active = true }
+    }
+    function reaplicarAnim() {            // Visual.wpanim mudou
+      paraAnim(); alvoAnim = (Visual.wpanim === 1 && tipo(fonte) !== "") ? fonte : ""; ligarAnim()
+    }
+    function trocar(texto) {
+      var l = String(texto || "").split("\n")
+      var u = (l[0] || "").trim(), p = (l[1] || "").trim()
+      if (u !== "" && u.indexOf("://") < 0) u = "file://" + u
+      if (p !== "" && p.indexOf("://") < 0) p = "file://" + p
+      if (u === fonte) return
+      fonte = u
+      paraAnim()
+      var t = tipo(u)
+      alvoAnim = (t !== "" && Visual.wpanim === 1) ? u : ""
+      var est = t === "vid" ? p : u       // imagem estática por baixo (o vídeo usa a miniatura)
+      if (est === "") {                   // sem wallpaper (ou vídeo sem miniatura): fica só a cor do tema
+        fade.stop(); wpA.source = ""; wpB.source = ""; wpA.opacity = 0; wpB.opacity = 0
+        ligarAnim(); return
+      }
+      if (String(wpA.source) === "" || Visual.wp_trans === "nenhuma" || Visual.wp_dur <= 0) {   // primeira imagem ou sem transição
+        fade.stop(); wpB.opacity = 0; wpB.scale = 1; trB.x = 0
+        wpA.source = est; wpA.opacity = 1
+        ligarAnim(); return
+      }
+      escIni = Visual.wp_trans === "zoom" ? 1.045 : 1
+      xIni = Visual.wp_trans === "deslizar" ? width * 0.25 : 0
+      wpB.source = est; wpB.opacity = 0; wpB.scale = escIni; trB.x = xIni
+      fade.restart()
+    }
+
+    FileView {                          // vigia o marcador que o tx-ctl wallset grava
+      id: pWall
+      path: Quickshell.env("HOME") + "/.cache/tx/wallpaper"
+      watchChanges: true
+      printErrors: false
+      onLoaded: fundo.trocar(text())
+      onTextChanged: fundo.trocar(text())
+    }
+    // o inotify do Quickshell nao dispara em todo Android/Termux; reler o
+    // marcador (71 bytes) de vez em quando garante que o wallpaper troque
+    Timer { interval: 400; running: true; repeat: true; onTriggered: pWall.reload() }
+    Connections { target: Visual; function onWpanimChanged() { fundo.reaplicarAnim() } }
+    // trocar sozinho (Configurações > Wallpaper)
+    Timer { interval: Math.max(1, Visual.wp_auto) * 60000; running: Visual.wp_auto > 0; repeat: true
+      onTriggered: Quickshell.execDetached([bar.ctl, "wallnext"]) }
+  }
+
+  IpcHandler {                         // chamado pelo tx-ctl volstep (teclas de volume)
     target: "vol"
     function mostrar(p: int): void { bar.volPop = p; dVol.texto = String(p); bar.volVisivel = true; volTimer.restart() }
   }
+  IpcHandler {                         // atalhos do compositor / terminal
+    target: "panel"
+    function visao(): void { if (bar.visaoAberta) bar.visaoAberta = false; else pJan.running = true }
+    function visaoFechar(): void { bar.visaoAberta = false }
+    function apps(): void { bar.aberto = false; bar.appsAberto = true }
+    function fechar(): void { bar.aberto = false; bar.appsAberto = false }
+    function config(): void { bar.mostrar("config") }
+    function tema(): void { Tema.recarregar() }
+    function visuais(): void { Visual.recarregar(true) }     // tx-visual preset load
+    // ações dos gestos (Configurações > Gestos)
+    function painel(): void { bar.mostrar("paginas") }
+    function notif(): void { bar.mostrar("notif") }
+    function terminal(): void { Quickshell.execDetached(["foot"]) }
+    function teclado(): void { Quickshell.execDetached(["tx-ctl", "kbd"]) }
+    // alterna o modo de toque (modo screenpad vs modo fullscreen)
+    function toggleTouchMode(): void { Quickshell.execDetached(["tx-ctl", "touchmode"]); }
+    // abre o seletor de wallpapers (uso: quickshell ipc call panel walltab)
+    function walltab(): void { bar.vista = "config"; bar.aberto = true; cfg.sub = "wall"; cfg.busca = false }
+    // abre o seletor já na busca do wallhaven (uso: quickshell ipc call panel wall "cidade")
+    function wall(q: string): void {
+      bar.vista = "config"; bar.aberto = true; cfg.sub = "wall"; cfg.busca = true
+      campoBusca.text = q
+      cfg.pesquisar()
+    }
+  }
   Timer { id: volTimer; interval: 1600; onTriggered: bar.volVisivel = false }
 
-  FloatingWindow {                     // painel: janela própria, o dock da barra não cresce
+  PanelWindow {                        // painel: layer-shell sobre as janelas
     id: janelaPainel
-    title: "tx-painel"
-    onVisibleChanged: if (visible) posP.restart()
+    WlrLayershell.namespace: "tx-painel"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: (bar.aberto && cfg.teclado) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    anchors { top: Visual.pos !== "base"; bottom: Visual.pos === "base"; left: true; right: true }
+    // a camada overlay ja e deslocada pela zona exclusiva da barra: margem 0 encosta nela
+    margins { top: 0; bottom: 0; left: Visual.margem; right: Visual.margem }
+    implicitHeight: 560
+    exclusiveZone: 0
+    focusable: bar.aberto && cfg.teclado
     visible: bar.aberto || cx.opacity > 0 || bar.volVisivel || nt.mostrando
-    implicitWidth: 704; implicitHeight: 560
     color: "transparent"
-    mask: Region { item: cx; regions: [ Region { item: pv }, Region { item: nt } ] }
+    // só a área visível recebe toque (painel aberto, popup de volume ou cartões)
+    Item { id: vazio }               // região vazia: nada clicável quando só a casca existe
+    mask: Region { item: bar.aberto ? cx : bar.volVisivel ? pv : nt.mostrando ? nt : vazio }
 
     Rectangle {                        // popup de volume: sob a barra, só com o painel fechado
       id: pv
@@ -287,36 +633,37 @@ PanelWindow {
       visible: ligado; width: ligado ? 380 : 0; height: ligado ? 64 : 0
       anchors.horizontalCenter: parent.horizontalCenter
       y: Visual.pos === "base" ? parent.height - height : 0
-      radius: Visual.praio; color: bar.cFundo; border.width: 2; border.color: bar.cCartao
+      radius: Visual.praio; color: bar.cFundoPainel; border.width: 2; border.color: bar.cCartao
       Row { anchors.centerIn: parent; spacing: 14
-        Txt { text: bar.volPop === 0 ? "\uf026" : bar.volPop < 50 ? "\uf027" : "\uf028"; color: bar.cRose; font.pixelSize: 26; width: 34 }
+        Txt { text: bar.volPop === 0 ? "\uf026" : bar.volPop < 50 ? "\uf027" : "\uf028"; color: bar.cRose; font.pixelSize: Visual.fs(26); width: 34 }
         Rectangle { width: 220; height: 12; radius: 6; color: bar.cCartao; anchors.verticalCenter: parent.verticalCenter
           Rectangle { width: parent.width * bar.volPop / 100; height: parent.height; radius: 6; color: bar.cRose } }
         Txt { text: bar.volPop + "%"; width: 56 } } }
 
-    Loader {                           // cartões de notificação (Notificacoes.qml), no lugar do dunst
+    Loader {                           // cartões de notificação (Notificacoes.qml)
       id: nt
       source: "Notificacoes.qml"
       property bool mostrando: item ? item.temCartao : false
       width: 460; height: item ? item.altura : 0
-      anchors.right: parent.right
+      x: Visual.notif_pos === "esquerda" ? 0 : Visual.notif_pos === "centro" ? (parent.width - width) / 2 : parent.width - width
       y: Visual.pos === "base" ? parent.height - height : 0
       onLoaded: item.fonte = bar.fonte }
     Binding { target: nt.item; property: "silencio"; value: bar.pausado; when: nt.item !== null }
     Binding { target: nt.item; property: "mostrar"; value: !bar.aberto; when: nt.item !== null }
+
   // ---------- painel ----------
   Rectangle {
     id: cx
     width: parent.width; height: bar.painelAltura - 6; y: Visual.pos === "base" ? parent.height - height + (bar.aberto ? 0 : 24) : (bar.aberto ? 0 : -24); opacity: bar.aberto ? 1 : 0
-    Behavior on y { NumberAnimation { duration: Visual.anim; easing.type: Easing.OutCubic } }
-    Behavior on opacity { NumberAnimation { duration: Visual.anim } }
-    radius: Visual.praio; color: bar.cFundo; border.width: 2; border.color: bar.cCartao; clip: true
+    Behavior on y { NumberAnimation { duration: Visual.anim; easing.type: Visual.ease() } }
+    Behavior on opacity { NumberAnimation { duration: Visual.anim; easing.type: Easing.OutCubic } }
+    radius: Visual.praio; color: bar.cFundoPainel; border.width: 2; border.color: bar.cCartao; clip: true
 
-    Rectangle {                        // transição de tema: um cartão da cor do novo tema cresce a partir do toque,
-      id: veu                          // o tema troca por baixo dele e ele some
+    Rectangle {                        // transição de tema: um cartão da cor do novo tema cresce a partir do toque
+      id: veu
       z: 100; visible: false; radius: cx.radius
-      property bool cheio: false       // terminou de crescer
-      property bool gravado: false     // o tx-tema já gravou o tema novo
+      property bool cheio: false
+      property bool gravado: false
       function iniciar(px, py, cor) { color = cor; cheio = false; gravado = false; opacity = 1
         x = px - 24; y = py - 24; width = 48; height = 48; visible = true; cresce.restart(); seguro.restart() }
       function temaGravado() { if (Visual.trans === "nenhuma") { Tema.recarregar(); return } gravado = true; tentar() }
@@ -332,37 +679,44 @@ PanelWindow {
     }
 
     // --- abas deslizáveis ---
+    Vista { nome: "paginas"; ordem: 0; anchors.fill: parent
     SwipeView {
       id: paginas
-      visible: bar.vista === "paginas"
       anchors.fill: parent; anchors.bottomMargin: 28
 
       // ferramentas (página 0)
       Item {
         Column { anchors.centerIn: parent; spacing: 14
           Row { spacing: 14
-            Txt { text: "\uf028"; color: bar.cRose; font.pixelSize: 26; width: 36; anchors.verticalCenter: parent.verticalCenter }
+            Txt { text: "\uf028"; color: bar.cRose; font.pixelSize: Visual.fs(26); width: 36; anchors.verticalCenter: parent.verticalCenter }
             Barra { width: 560; from: 0; to: 100; value: Number(dVol.texto) || 50
               onPressedChanged: if (!pressed) Quickshell.execDetached(["tx-ctl", "vol", String(Math.round(value))]) } }
           Row { spacing: 14
-            Txt { text: "\uf185"; color: bar.cRose; font.pixelSize: 26; width: 36; anchors.verticalCenter: parent.verticalCenter }
+            Txt { text: "\uf185"; color: bar.cRose; font.pixelSize: Visual.fs(26); width: 36; anchors.verticalCenter: parent.verticalCenter }
             Barra { width: 560; from: 20; to: 100; value: Number(dBri.texto) || 60
               onPressedChanged: if (!pressed) Quickshell.execDetached(["tx-ctl", "bri", String(Math.round(value))]) } }
           Rectangle { width: 610; height: 56; radius: 18; color: bar.cCartao
-            Txt { x: 18; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; font.pixelSize: 17
+            Txt { x: 18; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; font.pixelSize: Visual.fs(17)
               color: bar.wf.on === 1 ? bar.cFoam : bar.cMudo
               text: bar.wf.on === 1 ? "\uf1eb  " + bar.wf.s + "   " + bar.wf.r + " dBm   " + bar.wf.v + " Mb/s   " + (bar.wf.f > 5000 ? "5G" : "2.4G") : "\uf1eb  sem Wi-Fi" }
             MouseArea { anchors.fill: parent
               onClicked: { Quickshell.execDetached(["sh", "-c", "timeout -s KILL 10 am start -a android.settings.panel.action.INTERNET_CONNECTIVITY </dev/null >/dev/null 2>&1"]); bar.aberto = false } } }
           Row { spacing: 6
             Icone { glifo: "\uf0eb"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.torch === 1 ? bar.cPine : bar.cCartao
-              onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); refresca.restart() } }
-            Icone { glifo: "\uf25a"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.pad === 1 ? bar.cPine : bar.cCartao
-              onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl touchmode </dev/null >/dev/null 2>&1"]); refresca.restart() } }
+              onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); dTog.atualizar() } }
+            Item { id: botaoToque; width: 128; height: 84
+              readonly property var m: ({ direct: ["\udb81\udf41", "toque", Tema.foam], trackpad: ["\udb81\udff8", "trackpad", Tema.iris],
+                                          simulated: ["\udb80\udf7d", "mouse", Tema.gold] })[bar.tg.modo] || ["\uf25a", "modo", bar.cTexto]
+              Rectangle { anchors.fill: parent; anchors.margins: 3; radius: 16; color: bar.cCartao; border.width: 2; border.color: botaoToque.m[2] }
+              Column { anchors.centerIn: parent
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: botaoToque.m[0]; color: botaoToque.m[2]; font.pixelSize: Visual.fs(32) }
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: botaoToque.m[1]; color: botaoToque.m[2]; font.pixelSize: Visual.fs(14) } }
+              Timer { id: releTog; interval: 700; onTriggered: dTog.atualizar() }
+              MouseArea { anchors.fill: parent; onClicked: { Quickshell.execDetached(["tx-ctl", "touchmode"]); releTog.restart() } } }
             Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 128; alto: 84; tamanho: 32; fundo: bar.pausado ? bar.cPine : bar.cCartao
-              onToque: bar.pausado = !bar.pausado }
+              onToque: bar.alternarDnd() }
             Icone { glifo: "\uf120"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao
-              onToque: { Quickshell.execDetached(["setsid", "-f", "st", "-f", "JetBrainsMono Nerd Font:pixelsize=10:antialias=true:autohint=true"]); bar.aberto = false } }
+              onToque: { Quickshell.execDetached(["foot"]); bar.aberto = false } }
             Icone { glifo: "\uf013"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao
               onToque: bar.vista = "config" }
           }
@@ -372,13 +726,13 @@ PanelWindow {
       Item {
         Column { anchors.centerIn: parent; spacing: 6
           Txt { anchors.horizontalCenter: parent.horizontalCenter; text: bar.hora()
-            font.pixelSize: 64; font.bold: true; color: bar.cRose }
+            font.pixelSize: Visual.fs(64); font.bold: true; color: bar.cRose }
           Txt { anchors.horizontalCenter: parent.horizontalCenter; color: bar.cSub
             text: Qt.locale("pt_BR").toString(bar.agora, "dddd, d 'de' MMMM") }
           Item { width: 1; height: 14 }
-          Txt { anchors.horizontalCenter: parent.horizontalCenter; font.pixelSize: 30; color: bar.cFoam
+          Txt { anchors.horizontalCenter: parent.horizontalCenter; font.pixelSize: Visual.fs(30); color: bar.cFoam
             text: "\uf0c2  " + (bar.wth.t || "?") + "  " + (bar.wth.c || "") }
-          Txt { anchors.horizontalCenter: parent.horizontalCenter; font.pixelSize: 15; color: bar.cSub
+          Txt { anchors.horizontalCenter: parent.horizontalCenter; font.pixelSize: Visual.fs(15); color: bar.cSub
             text: "\uf2c9 " + (bar.wth.f || "?") + "   \uf72e " + (bar.wth.w || "?") + "   \uf043 " + (bar.wth.h || "?") }
         }
       }
@@ -402,11 +756,11 @@ PanelWindow {
                      { g: "\uf0a0", n: (bar.sy.diskp || 0) + "%", t: bar.sy.disk || "", c: bar.cPine } ]
             Column { required property var modelData; spacing: 4
               Txt { anchors.horizontalCenter: parent.horizontalCenter; text: parent.modelData.g
-                font.pixelSize: 28; color: parent.modelData.c }
+                font.pixelSize: Visual.fs(28); color: parent.modelData.c }
               Txt { anchors.horizontalCenter: parent.horizontalCenter; text: parent.modelData.n
-                font.pixelSize: 44; font.bold: true; color: parent.modelData.c }
+                font.pixelSize: Visual.fs(44); font.bold: true; color: parent.modelData.c }
               Txt { anchors.horizontalCenter: parent.horizontalCenter; text: parent.modelData.t
-                font.pixelSize: 13; color: bar.cSub }
+                font.pixelSize: Visual.fs(13); color: bar.cSub }
             }
           }
         }
@@ -415,49 +769,53 @@ PanelWindow {
     }
 
     PageIndicator {
-      visible: bar.vista === "paginas"
       count: paginas.count; currentIndex: paginas.currentIndex
       anchors.bottom: parent.bottom; anchors.bottomMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
       delegate: Rectangle { required property int index
         implicitWidth: 10; implicitHeight: 10; radius: 5
         color: index === paginas.currentIndex ? bar.cRose : bar.cMudo }
     }
+    }
 
-    // --- janela em foco ---
-    Item {
-      visible: bar.vista === "janela"
+    // --- janela em foco (opera no cliente focado do mango) ---
+    Vista {
+      nome: "janela"; ordem: 1
       anchors.fill: parent; anchors.margins: 14
       Column { anchors.centerIn: parent; spacing: 10
         Row { spacing: 8
           Repeater {
-            model: [ { g: "\uf009", c: "layout default" }, { g: "\uf24d", c: "layout tabbed" }, { g: "\uf0c9", c: "layout stacking" },
-                     { g: "\uf2d2", c: "floating toggle" }, { g: "\uf065", c: "fullscreen toggle" } ]
-            Icone { required property var modelData; glifo: modelData.g; largura: 128; alto: 64; tamanho: 26; fundo: bar.cCartao
-              onToque: Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] " + modelData.c]) }
+            model: [ { g: "\uf0db", c: "tile" }, { g: "\uf0c9", c: "scroller" },
+                     { g: "\uf00a", c: "grid" }, { g: "\uf2d0", c: "monocle" } ]
+            Icone { required property var modelData; glifo: modelData.g; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
+              onToque: Quickshell.execDetached([bar.ctl, "dispatch", "setlayout," + modelData.c]) }
           }
+          Icone { glifo: "\uf2d2"; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
+            onToque: Quickshell.execDetached([bar.ctl, "dispatch", "togglefloating"]) }
+          Icone { glifo: "\uf065"; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
+            onToque: Quickshell.execDetached([bar.ctl, "dispatch", "togglefullscreen"]) }
         }
         Row { spacing: 8
           Txt { text: "\uf061  enviar para"; color: bar.cSub; width: 190; anchors.verticalCenter: parent.verticalCenter }
           Repeater {
             model: 4
             Icone { required property int index; glifo: String(index + 1); largura: 110; alto: 64; tamanho: 26; fundo: bar.cCartao
-              onToque: Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] move container to workspace number " + (index + 1)]) }
+              onToque: Quickshell.execDetached([bar.ctl, "dispatch", "tagsilent," + (index + 1) + ",0"]) }
           }
         }
         Icone { glifo: "\uf00d  fechar janela"; largura: 676; alto: 64; tamanho: 22; cor: bar.cLove; fundo: Qt.alpha(bar.cLove, 0.2)
-          onToque: { Quickshell.execDetached(["i3-msg", "-q", "[con_mark=tx_alvo] kill"]); bar.aberto = false } }
+          onToque: { Quickshell.execDetached([bar.ctl, "dispatch", "killclient"]); bar.aberto = false } }
       }
     }
 
     // --- notificações (sino) ---
-    Item {
-      visible: bar.vista === "notif"
+    Vista {
+      nome: "notif"; ordem: 2
       anchors.fill: parent; anchors.margins: 14
       property var itens: nt.item ? nt.item.lista.values.slice().reverse() : []
       Row { id: nTopo; spacing: 8
         Txt { text: "\uf0f3  notificações"; color: bar.cRose; width: 340; anchors.verticalCenter: parent.verticalCenter }
         Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 150; alto: 52; tamanho: 24; cor: bar.pausado ? bar.cLove : bar.cTexto; fundo: bar.cCartao
-          onToque: bar.pausado = !bar.pausado }
+          onToque: bar.alternarDnd() }
         Icone { glifo: "\uf1f8"; largura: 150; alto: 52; tamanho: 24; fundo: bar.cCartao
           onToque: if (nt.item) nt.item.limpar() }
       }
@@ -468,22 +826,22 @@ PanelWindow {
         delegate: Rectangle { required property var modelData
           width: ListView.view.width; height: col.height + 20; radius: 16; color: bar.cCartao
           Column { id: col; x: 12; y: 10; width: parent.width - 24; spacing: 2
-            Txt { text: modelData.appName; font.pixelSize: 13; color: bar.cSub }
+            Txt { text: modelData.appName; font.pixelSize: Visual.fs(13); color: bar.cSub }
             Txt { text: modelData.summary; font.bold: true; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
-            Txt { text: modelData.body; font.pixelSize: 16; color: bar.cSub; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight }
+            Txt { text: modelData.body; font.pixelSize: Visual.fs(16); color: bar.cSub; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight }
           }
-          MouseArea { anchors.fill: parent; onClicked: modelData.dismiss() }   // toque dispensa a notificação
+          MouseArea { anchors.fill: parent; onClicked: modelData.dismiss() }
         }
       }
       Txt { anchors.centerIn: parent; visible: parent.itens.length === 0; color: bar.cMudo; text: "\uf0f3  nenhuma notificação" }
     }
 
     // --- calendário (abre ao tocar na hora) ---
-    Item {
+    Vista {
       id: cal
-      visible: bar.vista === "calendario"
+      nome: "calendario"; ordem: 3
       anchors.fill: parent; anchors.margins: 14
-      property int mes: 0              // 0 = mês atual
+      property int mes: 0
       property var ref: new Date(bar.agora.getFullYear(), bar.agora.getMonth() + mes, 1)
       property int primeiro: ref.getDay()
       property int dias: new Date(ref.getFullYear(), ref.getMonth() + 1, 0).getDate()
@@ -497,120 +855,75 @@ PanelWindow {
       Grid { anchors.top: cab.bottom; anchors.topMargin: 6; columns: 7
         Repeater { model: ["D", "S", "T", "Q", "Q", "S", "S"]
           Txt { required property string modelData; width: cal.width / 7; height: 28
-            horizontalAlignment: Text.AlignHCenter; text: modelData; color: bar.cSub; font.pixelSize: 15 } }
+            horizontalAlignment: Text.AlignHCenter; text: modelData; color: bar.cSub; font.pixelSize: Visual.fs(15) } }
         Repeater { model: 42
           Item { required property int index
             property int dia: index - cal.primeiro + 1
             width: cal.width / 7; height: 36
             Rectangle { anchors.centerIn: parent; width: 36; height: 32; radius: 10; color: bar.cPine
               visible: cal.mes === 0 && parent.dia === bar.agora.getDate() }
-            Txt { anchors.centerIn: parent; font.pixelSize: 16
+            Txt { anchors.centerIn: parent; font.pixelSize: Visual.fs(16)
               visible: parent.dia >= 1 && parent.dia <= cal.dias; text: parent.dia } }
         }
       }
     }
 
     // --- configurações ---
-    Item {
+    Vista {
       id: cfg
-      visible: bar.vista === "config"
+      nome: "config"; ordem: 4
       anchors.fill: parent; anchors.margins: 14
-      property string sub: ""      // "" = menu | tiling | wall | sessao
+      property string termo: ""      // busca nos ajustes
+      readonly property bool teclado: busca || (bar.vista === "config" && ["", "barra", "notif", "presets"].indexOf(sub) >= 0)
+      property string sub: ""      // "" = menu | tiling | wall | sessao | tema | barra | aparencia | comp
       property string armado: ""   // botão perigoso esperando o segundo toque
+      property bool   busca: false // painel de busca do wallhaven
+      // a busca precisa de teclado: abre ao entrar, esconde ao sair
+      onBuscaChanged: Quickshell.execDetached(["tx-ctl", busca ? "kbdshow" : "kbdhide"])
+      property var    achados: []
+      property string status: ""
+      property string buscaDica: ""
       Timer { id: rearma; interval: 3000; onTriggered: cfg.armado = "" }
-      Pagina { visible: cfg.sub === "barra"
-        Escolha { titulo: "posição (a barra reinicia ao tocar)"; chave: "pos"; atual: Visual.pos
-          opcoes: [{ t: "\uf077  topo", v: "topo" }, { t: "\uf078  base", v: "base" }] }
-        Escolha { titulo: "altura (a barra reinicia ao tocar)"; chave: "alt"; atual: Visual.alt
-          opcoes: [{ t: "48", v: 48 }, { t: "56", v: 56 }, { t: "64", v: 64 }] }
-        Escolha { titulo: "tamanho dos ícones"; chave: "ico"; atual: Visual.ico
-          opcoes: [{ t: "pequeno", v: 18 }, { t: "médio", v: 22 }, { t: "grande", v: 26 }] }
-        Escolha { titulo: "espaço do recorte da câmera (o contorno vermelho na barra mostra a reserva)"; chave: "cutout"; atual: Visual.cutout
-          opcoes: [{ t: "0", v: 0 }, { t: "90", v: 90 }, { t: "130", v: 130 }, { t: "170", v: 170 }, { t: "210", v: 210 }] }
-        Escolha { titulo: "formato"; chave: "forma"; atual: Visual.forma
-          opcoes: [{ t: "pílula", v: "pilula" }, { t: "arredondada", v: "medio" }, { t: "reta", v: "reto" }] }
-        Escolha { titulo: "margem lateral"; chave: "margem"; atual: Visual.margem
-          opcoes: [{ t: "0", v: 0 }, { t: "8", v: 8 }, { t: "14", v: 14 }] }
-        Escolha { titulo: "borda"; chave: "borda"; atual: Visual.borda
-          opcoes: [{ t: "sem", v: 0 }, { t: "fina", v: 2 }, { t: "grossa", v: 4 }] }
-        Column { width: parent.width; spacing: 6   // ícone do botão de apps: qualquer glifo Nerd Font
-          Txt { text: "ícone do menu de apps"; color: bar.cSub; font.pixelSize: 16 }
-          Flow { width: parent.width; spacing: 6
-            Repeater { model: ["\uf1b0", "\uf0c9", "\uf015", "\uf120", "\uf00a", "\uf135", "\uf005", "\uf0e7", "\uf004", "\uf17c", "\uf1d8", "\uf0ac"]
-              Icone { required property string modelData; glifo: modelData; largura: 52; alto: 48; tamanho: 24
-                fundo: Visual.menu === modelData ? bar.cPine : bar.cCartao; onToque: bar.visual("menu", modelData) } } }
-          Row { spacing: 8
-            Rectangle { width: 380; height: 52; radius: 16; color: bar.cCartao
-              TextInput { id: campoGlifo; anchors.fill: parent; anchors.margins: 12; color: bar.cTexto; clip: true
-                font.family: bar.fonte; font.pixelSize: 22; selectByMouse: true
-                onAccepted: { var g = Array.from(text.trim())[0]; if (g) bar.visual("menu", g) } }
-              Txt { visible: campoGlifo.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter; text: "digite ou cole um glifo"; color: bar.cMudo; font.pixelSize: 16 } }
-            Icone { glifo: "\uf00c"; largura: 76; alto: 52; tamanho: 22; fundo: bar.cCartao
-              onToque: { var g = Array.from(campoGlifo.text.trim())[0]; if (g) bar.visual("menu", g) } }
-            Icone { glifo: "\uf0ea  colar"; largura: 150; alto: 52; tamanho: 20; fundo: bar.cCartao; onToque: pCola.running = true } }
-          Process { id: pCola; command: ["sh", "-c", "timeout -s KILL 5 termux-clipboard-get </dev/null"]
-            stdout: StdioCollector { onStreamFinished: { var g = Array.from(text.trim())[0]; if (g) bar.visual("menu", g) } } }
+
+      function pesquisar() {
+        var q = campoBusca.text.trim()
+        if (q === "") return
+        achados = []; status = "procurando “" + q + "”..."; buscaDica = ""
+        pBusca.command = ["tx-ctl", "wallsearch", q]
+        pBusca.running = true
+      }
+      function baixar(m) {
+        status = "baixando " + m.res + "... (o wallpaper entra na pasta certa)"
+        pDl.command = ["tx-ctl", "walldl", m.file, m.id, String(m.w), String(m.h)]
+        pDl.running = true
+      }
+      Process {
+        id: pBusca
+        command: ["tx-ctl", "wallsearch", ""]
+        stdout: StdioCollector {
+          onStreamFinished: {
+            try { cfg.achados = JSON.parse(text) } catch (e) { cfg.achados = [] }
+            cfg.status = cfg.achados.length ? cfg.achados.length + " wallpapers (toque para baixar)" : "nada encontrado"
+            cfg.buscaDica = cfg.achados.length ? "" : "Tente outras palavras. Só resultados SFW, com pelo menos 1080 px no menor lado."
+          }
         }
-        Escolha { titulo: "workspaces: estilo"; chave: "ws"; atual: Visual.ws
-          opcoes: [{ t: "pílula", v: "pilula" }, { t: "pontos", v: "pontos" }, { t: "linhas", v: "linhas" }, { t: "números", v: "numeros" }, { t: "glifos", v: "glifos" }] }
-        Escolha { titulo: "workspaces: quantidade"; chave: "wsn"; atual: Visual.wsn
-          opcoes: [{ t: "3", v: 3 }, { t: "4", v: 4 }, { t: "5", v: 5 }, { t: "6", v: 6 }] }
-        Escolha { titulo: "workspaces: cor"; chave: "wscor"; atual: Visual.wscor
-          opcoes: [{ t: "rose", v: "rose", c: Tema.rose }, { t: "pine", v: "pine", c: Tema.pine }, { t: "iris", v: "iris", c: Tema.iris }, { t: "foam", v: "foam", c: Tema.foam }, { t: "gold", v: "gold", c: Tema.gold }, { t: "love", v: "love", c: Tema.love }] }
-        Escolha { titulo: "relógio"; chave: "relogio"; atual: Visual.relogio
-          opcoes: [{ t: "24h", v: "24h" }, { t: "12h", v: "12h" }, { t: "com segundos", v: "seg" }] }
-        Escolha { titulo: "clima na barra"; chave: "clima"; atual: Visual.clima
-          opcoes: [{ t: "mostrar", v: 1 }, { t: "esconder", v: 0 }] }
-        Escolha { titulo: "bateria"; chave: "bat"; atual: Visual.bat
-          opcoes: [{ t: "ícone + %", v: 1 }, { t: "só ícone", v: 0 }] }
       }
-
-      Pagina { visible: cfg.sub === "aparencia"
-        Escolha { titulo: "cor de destaque"; chave: "accent"; atual: Visual.accent
-          opcoes: [{ t: "rose", v: "rose", c: Tema.rose }, { t: "pine", v: "pine", c: Tema.pine }, { t: "iris", v: "iris", c: Tema.iris }, { t: "foam", v: "foam", c: Tema.foam }, { t: "gold", v: "gold", c: Tema.gold }, { t: "love", v: "love", c: Tema.love }] }
-        Escolha { titulo: "opacidade da barra e dos painéis"; chave: "opac"; atual: Visual.opac
-          opcoes: [{ t: "100%", v: 100 }, { t: "88%", v: 88 }, { t: "75%", v: 75 }, { t: "60%", v: 60 }] }
-        Escolha { titulo: "cantos dos painéis"; chave: "praio"; atual: Visual.praio
-          opcoes: [{ t: "retos", v: 4 }, { t: "médios", v: 16 }, { t: "redondos", v: 24 }, { t: "bem redondos", v: 34 }] }
-        Escolha { titulo: "animação dos painéis"; chave: "anim"; atual: Visual.anim
-          opcoes: [{ t: "sem", v: 0 }, { t: "rápida", v: 100 }, { t: "normal", v: 160 }, { t: "lenta", v: 260 }] }
-        Escolha { titulo: "transição ao trocar de tema"; chave: "trans"; atual: Visual.trans
-          opcoes: [{ t: "expandir do toque", v: "expandir" }, { t: "nenhuma", v: "nenhuma" }] }
+      Process {
+        id: pDl
+        command: ["tx-ctl", "walldl", "", "", "0", "0"]
+        stdout: StdioCollector {
+          onStreamFinished: {
+            var p = text.trim()
+            cfg.status = p.indexOf("/") === 0 ? "salvo em " + p.substring(p.lastIndexOf("/") + 1) : "não foi possível baixar"
+          }
+        }
       }
-
-      Pagina { visible: cfg.sub === "comp"
-        Txt { text: "picom (xrender, na CPU): não tem blur; cantos e sombras pesam. Se uma opção travar o picom, a anterior volta sozinha."
-          color: bar.cMudo; font.pixelSize: 14; width: parent.width; wrapMode: Text.Wrap }
-        Escolha { titulo: "animações de janela"; chave: "c_anim"; atual: Visual.c_anim
-          opcoes: [{ t: "ligadas", v: 1 }, { t: "desligadas", v: 0 }] }
-        Escolha { titulo: "ao abrir"; chave: "c_open"; atual: Visual.c_open
-          opcoes: [{ t: "deslizar", v: "slide-in" }, { t: "voar", v: "fly-in" }, { t: "crescer", v: "appear" }, { t: "nenhuma", v: "none" }] }
-        Escolha { titulo: "direção de entrada (deslizar e voar)"; chave: "c_odir"; atual: Visual.c_odir; opcoes: bar.dirs }
-        Escolha { titulo: "duração ao abrir"; chave: "c_dopen"; atual: Visual.c_dopen
-          opcoes: [{ t: "80 ms", v: 80 }, { t: "120 ms", v: 120 }, { t: "200 ms", v: 200 }, { t: "300 ms", v: 300 }] }
-        Escolha { titulo: "ao fechar"; chave: "c_close"; atual: Visual.c_close
-          opcoes: [{ t: "deslizar", v: "slide-out" }, { t: "voar", v: "fly-out" }, { t: "encolher", v: "disappear" }, { t: "nenhuma", v: "none" }] }
-        Escolha { titulo: "direção de saída"; chave: "c_cdir"; atual: Visual.c_cdir; opcoes: bar.dirs }
-        Escolha { titulo: "duração ao fechar"; chave: "c_dclose"; atual: Visual.c_dclose
-          opcoes: [{ t: "80 ms", v: 80 }, { t: "100 ms", v: 100 }, { t: "160 ms", v: 160 }, { t: "240 ms", v: 240 }] }
-        Escolha { titulo: "animar janelas ao mover no tiling (pesado)"; chave: "c_move"; atual: Visual.c_move
-          opcoes: [{ t: "não", v: 0 }, { t: "sim", v: 1 }] }
-        Escolha { titulo: "fade ao abrir e fechar"; chave: "c_fade"; atual: Visual.c_fade
-          opcoes: [{ t: "não", v: 0 }, { t: "sim", v: 1 }] }
-        Escolha { titulo: "cantos arredondados das janelas"; chave: "c_raio"; atual: Visual.c_raio
-          opcoes: [{ t: "0", v: 0 }, { t: "8", v: 8 }, { t: "14", v: 14 }, { t: "20", v: 20 }] }
-        Escolha { titulo: "sombras"; chave: "c_sombra"; atual: Visual.c_sombra
-          opcoes: [{ t: "sem", v: 0 }, { t: "suaves", v: 1 }, { t: "fortes", v: 2 }] }
-        Escolha { titulo: "opacidade das janelas sem foco"; chave: "c_inativa"; atual: Visual.c_inativa
-          opcoes: [{ t: "100%", v: 100 }, { t: "92%", v: 92 }, { t: "85%", v: 85 }, { t: "75%", v: 75 }] }
-        Escolha { titulo: "escurecer janelas sem foco"; chave: "c_dim"; atual: Visual.c_dim
-          opcoes: [{ t: "0", v: 0 }, { t: "10%", v: 10 }, { t: "20%", v: 20 }, { t: "30%", v: 30 }] }
-        Escolha { titulo: "borda das janelas (i3)"; chave: "i3_borda"; atual: Visual.i3_borda
-          opcoes: [{ t: "0", v: 0 }, { t: "2", v: 2 }, { t: "3", v: 3 }, { t: "5", v: 5 }] }
-        Escolha { titulo: "espaço externo (i3)"; chave: "i3_ext"; atual: Visual.i3_ext
-          opcoes: [{ t: "0", v: 0 }, { t: "4", v: 4 }, { t: "8", v: 8 }, { t: "14", v: 14 }] }
-        Icone { glifo: "\uf0e2  restaurar padrões"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
-          onToque: { Quickshell.execDetached(["tx-visual", "reset", "c_", "i3_"]); recVis.restart() } }
+      Dados { id: dPre; comando: ["tx-visual", "preset", "list"]; cada: 3600000; ativo: bar.aberto && bar.vista === "config" && cfg.sub === "presets" }
+      Timer { id: rePre; interval: 700; onTriggered: dPre.atualizar() }
+      function salvarPreset() {
+        var n = campoPre.text.trim()
+        if (n === "") return
+        Quickshell.execDetached(["tx-visual", "preset", "save", n]); campoPre.text = ""; rePre.restart()
       }
 
       property string fam: ""
@@ -619,7 +932,10 @@ PanelWindow {
       Dados { id: dTemas; comando: ["tx-tema", "list"]; cada: 60000; ativo: bar.aberto && bar.vista === "config" && cfg.sub === "tema" }
       Process { id: pTema; property string nome: ""; command: ["tx-tema", "set", nome]
         onExited: { dTemas.atualizar(); veu.temaGravado() } }
-      ListView { visible: cfg.sub === "tema" && cfg.fam === ""
+      ListView { id: lvFam; readonly property bool mostra: cfg.sub === "tema" && cfg.fam === ""
+        enabled: mostra; opacity: mostra ? 1 : 0; visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: Visual.durT(); easing.type: Easing.OutCubic } }
+        transform: Translate { x: -Visual.offX(lvFam.mostra); Behavior on x { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } } }
         anchors.top: cabCfg.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
         width: parent.width; clip: true; spacing: 8
         model: cfg.tm.familias
@@ -631,7 +947,10 @@ PanelWindow {
             Repeater { model: modelData.v[0].c
               Rectangle { required property string modelData; width: 26; height: 26; radius: 13; color: modelData; border.width: 1; border.color: bar.cMudo } } }
           MouseArea { anchors.fill: parent; onClicked: cfg.fam = parent.modelData.f } } }
-      ListView { visible: cfg.sub === "tema" && cfg.fam !== ""
+      ListView { id: lvVar; readonly property bool mostra: cfg.sub === "tema" && cfg.fam !== ""
+        enabled: mostra; opacity: mostra ? 1 : 0; visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: Visual.durT(); easing.type: Easing.OutCubic } }
+        transform: Translate { x: Visual.offX(lvVar.mostra); Behavior on x { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } } }
         anchors.top: cabCfg.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
         width: parent.width; clip: true; spacing: 8
         model: cfg.variantes
@@ -651,28 +970,38 @@ PanelWindow {
 
       Row { id: cabCfg; spacing: 14; height: 44
         Icone { glifo: "\uf053"; cor: bar.cRose; onToque: { if (cfg.sub === "tema" && cfg.fam !== "") cfg.fam = ""; else if (cfg.sub !== "") cfg.sub = ""; else bar.vista = "paginas" } }
-        Txt { text: "\uf013  " + (cfg.sub === "tiling" ? "Tiling" : cfg.sub === "wall" ? "Wallpaper" : cfg.sub === "sessao" ? "Sessão" : cfg.sub === "tema" ? (cfg.fam !== "" ? cfg.fam : "Tema") : cfg.sub === "barra" ? "Barra" : cfg.sub === "aparencia" ? "Aparência" : cfg.sub === "comp" ? "Compositor" : "Configurações")
+        Txt { text: "\uf013  " + (cfg.sub === "tema" && cfg.fam !== "" ? cfg.fam : Catalogo.titulo(cfg.sub))
               color: bar.cRose; font.bold: true; anchors.verticalCenter: parent.verticalCenter } }
-      Grid { visible: cfg.sub === ""; anchors.top: cabCfg.bottom; anchors.topMargin: 16; columns: 2; spacing: 12
-        Icone { glifo: "\uf009  Tiling"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tiling" }
-        Icone { glifo: "\uf03e  Wallpaper"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: { cfg.sub = "wall"; Quickshell.execDetached(["tx-ctl", "wallcache"]) } }
-        Icone { glifo: "\uf011  Sessão"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "sessao" }
-        Icone { glifo: "\uf1fc  Tema"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "tema" }
-        Icone { glifo: "\uf0c9  Barra"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "barra" }
-        Icone { glifo: "\uf1fc  Aparência"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "aparencia" }
-        Icone { glifo: "\uf2d2  Compositor"; largura: 332; alto: 90; tamanho: 24; fundo: bar.cCartao; onToque: cfg.sub = "comp" }
+
+      Pagina { nome: ""                  // menu: busca + páginas
+        Rectangle { width: parent.width; height: 52; radius: 16; color: bar.cCartao
+          Txt { x: 14; anchors.verticalCenter: parent.verticalCenter; text: "\uf002"; color: bar.cMudo }
+          TextInput { id: campoAj; anchors.fill: parent; anchors.margins: 12; anchors.leftMargin: 44; anchors.rightMargin: 48
+            color: bar.cTexto; clip: true; font.family: bar.fonte; font.pixelSize: Visual.fs(18); selectByMouse: true
+            onTextChanged: cfg.termo = text
+            Keys.onEscapePressed: text = ""
+            onActiveFocusChanged: Quickshell.execDetached(["tx-ctl", activeFocus ? "kbdshow" : "kbdhide"]) }
+          Txt { visible: campoAj.text === ""; x: 44; anchors.verticalCenter: parent.verticalCenter; text: "buscar ajuste (blur, gestos, fonte...)"; color: bar.cMudo; font.pixelSize: Visual.fs(15) }
+          Txt { visible: campoAj.text !== ""; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: "\uf00d"; color: bar.cSub
+            MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: campoAj.text = "" } } }
+        Grid { visible: cfg.termo === ""; columns: 2; spacing: 12
+          Repeater { model: Catalogo.paginas
+            Icone { required property var modelData; glifo: modelData.g + "  " + modelData.t; largura: 332; alto: 72; tamanho: 22; fundo: bar.cCartao
+              onToque: { cfg.sub = modelData.sub; if (modelData.sub === "wall") Quickshell.execDetached(["tx-ctl", "wallcache"]) } } } }
+        Repeater { model: Catalogo.buscar(cfg.termo); Linha { required property var modelData; d: modelData; mostraPg: true } }
+        Txt { visible: cfg.termo !== "" && Catalogo.buscar(cfg.termo).length === 0; text: "nenhum ajuste encontrado"; color: bar.cMudo }
       }
-      Column { visible: cfg.sub === "tiling"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; width: parent.width; spacing: 10
-        Txt { text: "layout das janelas deste workspace"; color: bar.cSub; font.pixelSize: 16 }
+      Pagina { nome: "tiling"
+        Txt { text: "layout das janelas deste workspace"; color: bar.cSub; font.pixelSize: Visual.fs(16) }
         Grid { columns: 2; spacing: 10
           Repeater {
-            model: [ { t: "\uf0db  lado a lado", c: "splith" }, { t: "\uf0c9  empilhado", c: "splitv" },
-                     { t: "\uf24d  abas", c: "tabbed" }, { t: "\uf0e8  pilha", c: "stacking" } ]
+            model: [ { t: "\uf0db  lado a lado", c: "tile" }, { t: "\uf0c9  rolagem", c: "scroller" },
+                     { t: "\uf00a  grade", c: "grid" }, { t: "\uf2d0  uma janela", c: "monocle" } ]
             Icone { required property var modelData; glifo: modelData.t; largura: 333; alto: 64; tamanho: 22; fundo: bar.cCartao
-              onToque: Quickshell.execDetached(["i3-msg", "-q", '[workspace="__focused__"] layout ' + modelData.c]) }
+              onToque: Quickshell.execDetached([bar.ctl, "dispatch", "setlayout," + modelData.c]) }
           }
         }
-        Txt { text: "espaço entre janelas"; color: bar.cSub; font.pixelSize: 16 }
+        Txt { text: "espaço entre janelas"; color: bar.cSub; font.pixelSize: Visual.fs(16) }
         Row { spacing: 10
           Repeater {
             model: [0, 4, 8, 14]
@@ -681,46 +1010,201 @@ PanelWindow {
           }
         }
       }
-      Column { visible: cfg.sub === "wall"; anchors.top: cabCfg.bottom; anchors.topMargin: 8; width: parent.width; spacing: 8
-        Txt { text: "\uf10b  retrato"; color: bar.cSub; font.pixelSize: 16 }
+      Pagina { nome: "wall"
+        Item { width: parent.width; height: 42
+          Txt { text: "\uf10b  retrato"; color: bar.cSub; font.pixelSize: Visual.fs(16)
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
+          Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Txt { text: "buscar no wallhaven"; color: bar.cMudo; font.pixelSize: Visual.fs(13)
+              anchors.verticalCenter: parent.verticalCenter }
+            Icone { glifo: "\uf002"; largura: 54; alto: 42; tamanho: 18; fundo: bar.cCartao
+              anchors.verticalCenter: parent.verticalCenter
+              onToque: { cfg.busca = true; Qt.callLater(function () { campoBusca.forceActiveFocus() }) } } }
+        }
         Tira { width: parent.width; pasta: "wallpapers-v"; destino: "v" }
-        Txt { text: "\uf108  paisagem"; color: bar.cSub; font.pixelSize: 16 }
+        Txt { text: "\uf108  paisagem"; color: bar.cSub; font.pixelSize: Visual.fs(16) }
         Tira { width: parent.width; pasta: "wallpapers-h"; destino: "h"; larg: 190; alt: 110 }
+        Txt { text: "\uf04b animado (cor + formato)    \uf03e estático"; color: bar.cMudo; font.pixelSize: Visual.fs(14) }
+        Icone { glifo: "\uf074  sortear agora"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
+          onToque: Quickshell.execDetached([bar.ctl, "wallnext"]) }
+        Repeater { model: Catalogo.filtrar("wall"); Linha { required property var modelData; d: modelData } }
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: bar.cMudo; font.pixelSize: Visual.fs(14)
+          text: "Wallpapers animados gastam bateria e CPU: prefira webm/mp4 pequenos ou gif até 720p. Vídeo precisa do QtMultimedia; sem ele fica a imagem parada." }
       }
-      Grid { visible: cfg.sub === "sessao"; anchors.top: cabCfg.bottom; anchors.topMargin: 12; columns: 2; spacing: 10
+      // busca no wallhaven.cc: o tx-ctl baixa, detecta o ratio e guarda na pasta certa
+      Rectangle {
+        id: busca
+        visible: cfg.busca
+        z: 60
+        anchors.fill: parent; anchors.margins: 4
+        radius: 18; color: bar.cFundoPainel; border.width: 2; border.color: bar.cCartao
+        Column {
+          anchors.fill: parent; anchors.margins: 12; spacing: 10
+          Row {
+            spacing: 8; width: parent.width
+            Rectangle {
+              width: parent.width - 124; height: 50; radius: 14; color: bar.cCartao
+              TextInput {
+                id: campoBusca
+                anchors.fill: parent; anchors.margins: 12
+                color: bar.cTexto; font.family: bar.fonte; font.pixelSize: Visual.fs(18)
+                selectByMouse: true; focus: cfg.busca; clip: true
+                onAccepted: cfg.pesquisar()
+                Keys.onEscapePressed: cfg.busca = false
+              }
+              Txt { visible: campoBusca.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter
+                text: "o que você procura? (floresta, cidade, anime...)"; color: bar.cMudo; font.pixelSize: Visual.fs(15) }
+            }
+            Icone { glifo: "\uf002"; largura: 56; alto: 50; tamanho: 20; fundo: bar.cCartao; onToque: cfg.pesquisar() }
+            Icone { glifo: "\uf00c"; largura: 56; alto: 50; tamanho: 20; fundo: bar.cCartao; onToque: cfg.busca = false }
+          }
+          Txt { width: parent.width; height: 20; color: cfg.achados.length ? bar.cSub : bar.cMudo
+            font.pixelSize: Visual.fs(14); elide: Text.ElideRight; text: cfg.status }
+          Item {
+            width: parent.width; height: parent.height - 90
+            GridView {
+              id: grade
+              anchors.fill: parent
+              cellWidth: Math.floor(width / 3); cellHeight: 196
+              clip: true; model: cfg.achados
+              delegate: Rectangle {
+                required property var modelData
+                width: grade.cellWidth - 8; height: 188; radius: 14; color: bar.cCartao
+                Image { anchors.fill: parent; anchors.margins: 3; source: "file://" + modelData.thumb
+                  fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: 300; sourceSize.height: 360 }
+                Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                  height: 26; radius: 12; color: Qt.rgba(0, 0, 0, 0.55)
+                  Txt { anchors.centerIn: parent; text: modelData.res; font.pixelSize: Visual.fs(13) } }
+                MouseArea { anchors.fill: parent; onClicked: cfg.baixar(modelData) }
+              }
+            }
+            Txt { visible: cfg.achados.length === 0; anchors.centerIn: parent; width: parent.width - 40
+              horizontalAlignment: Text.AlignHCenter; color: bar.cMudo; font.pixelSize: Visual.fs(14)
+              wrapMode: Text.Wrap; text: cfg.buscaDica }
+          }
+        }
+      }
+      Pagina { nome: "sessao"
+      Grid { columns: 2; spacing: 10
         Icone { glifo: "\uf120  abrir Termux"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { bar.aberto = false
             Quickshell.execDetached(["sh", "-c", 'f=$(grep -lx "Name=Termux" "$PREFIX"/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop 2>/dev/null | head -1); e=$(grep -m1 "^Exec=" "$f" 2>/dev/null | cut -c6- | sed "s/ *%[a-zA-Z]//g"); if [ -n "$e" ]; then timeout --foreground -s KILL 20 sh -c "$e" </dev/null >/dev/null 2>&1; else timeout -s KILL 10 am start -n com.termux/.app.TermuxActivity </dev/null >/dev/null 2>&1; fi']) } }
         Icone { glifo: "\uf021  reiniciar barras"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { bar.aberto = false; Quickshell.execDetached(["pkill", "-x", "quickshell"]) } }
-        Icone { glifo: dGpu.texto.trim() === "off" ? "\uf2db  GPU: desligada" : "\uf2db  GPU: ligada"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
-          onToque: { Quickshell.execDetached(["tx-gpu", "toggle"]); rGpu.restart() } }
-        Icone { glifo: "\uf021  recarregar i3"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
-          onToque: { bar.aberto = false; Quickshell.execDetached(["i3-msg", "-q", "reload"]) } }
+        Icone { glifo: "\uf2db  GPU: AHB (Mali)"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+          onToque: { Quickshell.execDetached([bar.ctl, "dispatch", "reload_config"]) } }
+        Icone { glifo: "\uf021  recarregar compositor"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+          onToque: { bar.aberto = false; Quickshell.execDetached([bar.ctl, "dispatch", "reload_config"]) } }
         Icone { glifo: cfg.armado === "tudo" ? "\uf071  toque de novo" : "\uf01e  reiniciar tudo"; largura: 333; alto: 72; tamanho: 22
           cor: bar.cLove; fundo: cfg.armado === "tudo" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "tudo") { cfg.armado = ""; bar.aberto = false
-              Quickshell.execDetached(["setsid", "-f", "sh", "-c", 'pkill -x quickshell; pkill -x picom; i3-msg -q restart; sleep 1; exec tx-ctl boot </dev/null >/dev/null 2>&1'])
+              Quickshell.execDetached(["sh", "-c", 'pkill -x quickshell; sleep 1; exec tx-ctl boot </dev/null >/dev/null 2>&1'])
             } else { cfg.armado = "tudo"; rearma.restart() } } }
         Icone { glifo: cfg.armado === "fechar" ? "\uf071  toque de novo" : "\uf00d  fechar todas as janelas"; largura: 333; alto: 72; tamanho: 20
           cor: bar.cLove; fundo: cfg.armado === "fechar" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "fechar") { cfg.armado = ""; bar.aberto = false
-              Quickshell.execDetached(["i3-msg", "-q", '[class="^(?!quickshell$|svkbd$).*$"] kill'])
+              Quickshell.execDetached(["tx-ctl", "closeall"])
             } else { cfg.armado = "fechar"; rearma.restart() } } }
+      }
+      }
+      Pagina { nome: "barra"
+        Repeater { model: Catalogo.filtrar("barra"); Linha { required property var modelData; d: modelData } }
+        Column { width: parent.width; spacing: 6
+          Txt { text: "ícone do menu de apps"; color: bar.cSub; font.pixelSize: Visual.fs(16) }
+          Flow { width: parent.width; spacing: 6
+            Repeater { model: ["\uf1b0", "\uf0c9", "\uf015", "\uf120", "\uf00a", "\uf135", "\uf005", "\uf0e7", "\uf004", "\uf17c", "\uf1d8", "\uf0ac"]
+              Icone { required property string modelData; glifo: modelData; largura: 52; alto: 48; tamanho: 24
+                fundo: Visual.menu === modelData ? bar.cPine : bar.cCartao; onToque: bar.visual("menu", modelData) } } }
+          Row { spacing: 8
+            Rectangle { width: 380; height: 52; radius: 16; color: bar.cCartao
+              TextInput { id: campoGlifo; anchors.fill: parent; anchors.margins: 12; color: bar.cTexto; clip: true
+                font.family: bar.fonte; font.pixelSize: Visual.fs(22); selectByMouse: true
+                onAccepted: { var g = Array.from(text.trim())[0]; if (g) bar.visual("menu", g) } }
+              Txt { visible: campoGlifo.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter; text: "digite ou cole um glifo"; color: bar.cMudo; font.pixelSize: Visual.fs(16) } }
+            Icone { glifo: "\uf00c"; largura: 76; alto: 52; tamanho: 22; fundo: bar.cCartao
+              onToque: { var g = Array.from(campoGlifo.text.trim())[0]; if (g) bar.visual("menu", g) } }
+            Icone { glifo: "\uf0ea  colar"; largura: 150; alto: 52; tamanho: 20; fundo: bar.cCartao; onToque: pCola.running = true } }
+          Process { id: pCola; command: ["sh", "-c", "timeout -s KILL 5 termux-clipboard-get </dev/null"]
+            stdout: StdioCollector { onStreamFinished: { var g = Array.from(text.trim())[0]; if (g) bar.visual("menu", g) } } }
+        }
+        OrdemEditor { titulo: "itens da esquerda (setas mudam a ordem, o olho liga ou desliga)"; chave: "esq_itens"; todos: bar.todosEsq }
+        OrdemEditor { titulo: "itens da direita"; chave: "dir_itens"; todos: bar.todosDir }
+      }
+      Pagina { nome: "aparencia"
+        Repeater { model: Catalogo.filtrar("aparencia"); Linha { required property var modelData; d: modelData } }
+      }
+      Pagina { nome: "anim"
+        Repeater { model: Catalogo.filtrar("anim"); Linha { required property var modelData; d: modelData } }
+        Icone { glifo: "\uf0e2  restaurar animações"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
+          onToque: { Quickshell.execDetached(["tx-visual", "reset", "c_", "curva"]); recVis.restart() } }
+      }
+      Pagina { nome: "comp"
+        Txt { text: "Efeitos do compositor (mango, GPU). Mudanças aplicam na hora; se travar, a tela continua e você pode reabrir."
+          color: bar.cMudo; font.pixelSize: Visual.fs(14); width: parent.width; wrapMode: Text.Wrap }
+        Repeater { model: Catalogo.filtrar("comp"); Linha { required property var modelData; d: modelData } }
+        Icone { glifo: "\uf0e2  restaurar padrões"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
+          onToque: { Quickshell.execDetached(["tx-visual", "reset", "c_", "i3_"]); recVis.restart() } }
+      }
+      Pagina { nome: "gestos"
+        Txt { text: "O que cada deslize de 3 dedos faz. As bordas da tela continuam livres para o Android; a distância mínima do gesto é do app tx-home."
+          color: bar.cMudo; font.pixelSize: Visual.fs(14); width: parent.width; wrapMode: Text.Wrap }
+        Repeater { model: Catalogo.filtrar("gestos"); Linha { required property var modelData; d: modelData } }
+      }
+      Pagina { nome: "notif"
+        Repeater { model: Catalogo.filtrar("notif"); Linha { required property var modelData; d: modelData } }
+        Column { width: parent.width; spacing: 6
+          Txt { width: parent.width; wrapMode: Text.Wrap; text: "apps urgentes (nomes separados por vírgula): nunca somem sozinhos e aparecem mesmo com o não perturbar"; color: bar.cSub; font.pixelSize: Visual.fs(16) }
+          Rectangle { width: parent.width; height: 52; radius: 16; color: bar.cCartao
+            TextInput { id: campoUrg; anchors.fill: parent; anchors.margins: 12; color: bar.cTexto; clip: true
+              font.family: bar.fonte; font.pixelSize: Visual.fs(18); selectByMouse: true
+              text: Visual.notif_urg === "-" ? "" : Visual.notif_urg
+              onEditingFinished: bar.visual("notif_urg", text.trim() === "" ? "-" : text.trim())
+              onActiveFocusChanged: Quickshell.execDetached(["tx-ctl", activeFocus ? "kbdshow" : "kbdhide"]) }
+            Txt { visible: campoUrg.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter; text: "ex.: whatsapp, telegram"; color: bar.cMudo; font.pixelSize: Visual.fs(15) } } }
+        Icone { glifo: "\uf0f3  enviar notificação de teste"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
+          onToque: Quickshell.execDetached(["notify-send", "-a", "tx-home", "Teste", "Cartão de notificação"]) }
+      }
+      Pagina { nome: "presets"
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: bar.cMudo; font.pixelSize: Visual.fs(14)
+          text: "Salva a aparência atual (barra, painéis, desfoque, animações, gestos, tema...) com um nome para voltar a ela depois. Wallpapers não entram." }
+        Row { spacing: 8; width: parent.width
+          Rectangle { width: parent.width - 196; height: 52; radius: 16; color: bar.cCartao
+            TextInput { id: campoPre; anchors.fill: parent; anchors.margins: 12; color: bar.cTexto; clip: true; maximumLength: 24
+              font.family: bar.fonte; font.pixelSize: Visual.fs(18); selectByMouse: true
+              onAccepted: cfg.salvarPreset()
+              onActiveFocusChanged: Quickshell.execDetached(["tx-ctl", activeFocus ? "kbdshow" : "kbdhide"]) }
+            Txt { visible: campoPre.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter; text: "nome do preset"; color: bar.cMudo; font.pixelSize: Visual.fs(15) } }
+          Icone { glifo: "\uf0c7  salvar"; largura: 188; alto: 52; tamanho: 20; fundo: bar.cCartao; onToque: cfg.salvarPreset() } }
+        Repeater { model: dPre.texto.split("\n").filter(function (x) { return x !== "" })
+          Rectangle { required property string modelData
+            width: parent.width; height: 60; radius: 16; color: bar.cCartao
+            Txt { x: 16; anchors.verticalCenter: parent.verticalCenter; text: modelData; width: parent.width - 260; elide: Text.ElideRight }
+            Row { anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+              Icone { glifo: "\uf00c  aplicar"; largura: 150; alto: 52; tamanho: 18; cor: bar.cRose
+                onToque: { Quickshell.execDetached(["tx-visual", "preset", "load", modelData]) } }
+              Icone { glifo: cfg.armado === "del:" + modelData ? "\uf071" : "\uf1f8"; largura: 70; alto: 52; tamanho: 20; cor: bar.cLove
+                onToque: { if (cfg.armado === "del:" + modelData) { cfg.armado = ""; Quickshell.execDetached(["tx-visual", "preset", "del", modelData]); rePre.restart() }
+                           else { cfg.armado = "del:" + modelData; rearma.restart() } } } } } }
+        Txt { visible: dPre.texto.trim() === ""; text: "nenhum preset salvo ainda"; color: bar.cMudo; font.pixelSize: Visual.fs(15) }
       }
     }
   }
   }
 
-  FloatingWindow {                     // menu de apps: janela própria, o i3 dá foco (busca com teclado)
+  PanelWindow {                        // menu de apps: layer-shell com foco de teclado
     id: janelaApps
-    title: "tx-apps"
-    onVisibleChanged: if (visible) posA.restart()
+    WlrLayershell.namespace: "tx-apps"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: janelaApps.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    anchors { top: true; left: true; right: true }
+    margins { top: 0; left: Visual.margem; right: Visual.margem }
+    implicitHeight: 700
+    exclusiveZone: 0
+    focusable: true
     visible: bar.appsAberto
-    implicitWidth: 704; implicitHeight: 700
     color: "transparent"
     Rectangle {
-      anchors.fill: parent; radius: 24; color: bar.cFundo; border.width: 2; border.color: bar.cCartao
+      anchors.fill: parent; radius: 24; color: bar.cFundoApps; border.width: 2; border.color: bar.cCartao
       Loader {
         id: apps
         anchors.fill: parent; anchors.margins: 12
@@ -731,6 +1215,66 @@ PanelWindow {
           item.cSub = Qt.binding(function () { return bar.cSub }) }
         Binding { target: apps.item; property: "ativo"; value: janelaApps.visible; when: apps.item !== null }
         Connections { target: apps.item; function onLancou() { bar.appsAberto = false } }
+      }
+    }
+  }
+
+  PanelWindow {                        // troca de apps: cards das janelas abertas
+    id: janelaVisao
+    WlrLayershell.namespace: "tx-visao"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusiveZone: -1
+    visible: bar.visaoAberta
+    color: Qt.rgba(Tema.base.r, Tema.base.g, Tema.base.b, 0.88)
+    MouseArea { anchors.fill: parent; onClicked: bar.visaoAberta = false }   // tocar fora fecha
+    Txt { visible: bar.janelas.length === 0; anchors.centerIn: parent; text: "nenhuma janela aberta"; color: bar.cSub; font.pixelSize: Visual.fs(22) }
+    ListView {
+      id: cards
+      anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+      height: Math.min(parent.height * 0.62, 520)
+      leftMargin: 24; rightMargin: 24; spacing: 18; clip: false
+      orientation: ListView.Horizontal
+      model: bar.janelas
+      delegate: Item {
+        id: slot
+        required property var modelData
+        width: 240; height: cards.height
+        Rectangle {
+          id: card
+          width: parent.width; height: parent.height; radius: 24
+          color: bar.cCartao; border.width: 2; border.color: bar.cRose
+          opacity: 1 - Math.min(0.6, Math.max(0, -y) / height)
+          Behavior on y { enabled: !dr.drag.active; NumberAnimation { duration: 140 } }
+          Column {
+            anchors.centerIn: parent; spacing: 16; width: parent.width - 32
+            Item { width: 96; height: 96; anchors.horizontalCenter: parent.horizontalCenter
+              Image { anchors.fill: parent; source: slot.modelData.icon ? "file://" + slot.modelData.icon : ""; visible: !!slot.modelData.icon; sourceSize: Qt.size(96, 96) }
+              Rectangle { anchors.fill: parent; radius: 28; color: bar.cPine; visible: !slot.modelData.icon
+                Txt { anchors.centerIn: parent; text: String(slot.modelData.app || slot.modelData.title || "?").charAt(0).toUpperCase(); font.pixelSize: Visual.fs(44); font.bold: true } } }
+            Txt { text: slot.modelData.title; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; maximumLineCount: 3; wrapMode: Text.Wrap; font.pixelSize: Visual.fs(18) }
+          }
+          MouseArea {                  // tocar = focar; arrastar para cima = fechar
+            id: dr
+            anchors.fill: parent
+            drag.target: card; drag.axis: Drag.YAxis; drag.minimumY: -card.height; drag.maximumY: 0
+            onClicked: { Quickshell.execDetached([bar.ctl, "focus", String(slot.modelData.id), String(slot.modelData.tag)]); bar.visaoAberta = false }
+            onReleased: {
+              if (card.y < -card.height * 0.3) {
+                Quickshell.execDetached([bar.ctl, "close", String(slot.modelData.id)])
+                bar.janelas = bar.janelas.filter(function (w) { return w.id !== slot.modelData.id })
+              } else card.y = 0
+            }
+          }
+          Rectangle {                  // X
+            width: 44; height: 44; radius: 22; color: bar.cFundo; anchors { top: parent.top; right: parent.right; margins: 10 }
+            Txt { anchors.centerIn: parent; text: "\uf00d"; color: bar.cLove; font.pixelSize: Visual.fs(20) }
+            MouseArea { anchors.fill: parent; anchors.margins: -8
+              onClicked: { Quickshell.execDetached([bar.ctl, "close", String(slot.modelData.id)])
+                bar.janelas = bar.janelas.filter(function (w) { return w.id !== slot.modelData.id }) } }
+          }
+        }
       }
     }
   }
