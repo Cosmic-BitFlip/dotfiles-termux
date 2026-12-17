@@ -251,6 +251,49 @@ wallimg(){  # wallimg <arquivo> <larg> <alt> -> imprime o caminho a usar
 SURF="$PREFIX/var/run/tx-home/surface"   # "L A" da surface real; o app grava a cada rotacao
 surfsz(){ local a b; read -r a b < "$SURF" 2>/dev/null; [ "${a:-0}" -gt 0 ] 2>/dev/null && [ "${b:-0}" -gt 0 ] 2>/dev/null && echo "$a $b"; }
 olog(){ [ -n "${TX_DEBUG:-}" ] && echo "$(date +%T) $*" >> "$C/orient.log"; return 0; }
+wallanimado(){  # wallanimado <arquivo>: sucesso se for gif/apng/webp animado ou vídeo
+  local e=${1##*.}; e=${e,,}
+  case $e in
+    gif|apng|mp4|webm|mkv|mov) return 0;;
+    webp) head -c 64 "$1" 2>/dev/null | grep -qa ANIM;;
+    *) return 1;;
+  esac
+}
+wallposter(){  # wallposter <arquivo>: imprime a miniatura (1º quadro, em cache) de um animado/vídeo; vazio sem ffmpeg
+  local f=$1 p
+  p="$C/wallthumb/$(printf %s "$f$(stat -c %Y "$f" 2>/dev/null)" | cksum | cut -d' ' -f1).jpg"
+  if [ ! -f "$p" ]; then
+    command -v ffmpeg >/dev/null || return 0
+    mkdir -p "$C/wallthumb"
+    ffmpeg -v error -y -i "$f" -frames:v 1 -vf "scale=720:-2" "$p.t.jpg" </dev/null >/dev/null 2>&1 \
+      && mv "$p.t.jpg" "$p" || { rm -f "$p.t.jpg"; return 0; }
+  fi
+  echo "$p"
+}
+wallanim(){  # wallanim <pasta em ~/.config>: "arquivo<TAB>miniatura" dos wallpapers animados (o seletor marca esses)
+  local f p
+  for f in "$HOME/.config/$1"/*; do
+    [ -f "$f" ] && wallanimado "$f" || continue
+    case ${f##*.} in gif|GIF|apng|webp) p=$f;; *) p=$(wallposter "$f");; esac
+    printf '%s\t%s\n' "$f" "$p"
+  done
+}
+wallnext(){  # sorteia outro wallpaper em cada orientação e aplica (animados só com wpanim=1)
+  local d="$HOME/.config" o x cur an c
+  an=$("$HOME/.local/bin/tx-visual" get wpanim)
+  for o in v h; do
+    cur=$(cat "$d/tx/wall-$o" 2>/dev/null); c=()
+    for x in "$d/wallpapers-$o"/*; do
+      [ -f "$x" ] && [ "$x" != "$cur" ] || continue
+      case ${x,,} in
+        *.jpg|*.jpeg|*.png) c+=("$x");;
+        *.gif|*.apng|*.webp|*.mp4|*.webm|*.mkv|*.mov) [ "$an" = 1 ] && c+=("$x");;
+      esac
+    done
+    if [ "${#c[@]}" -gt 0 ]; then mkdir -p "$d/tx"; printf '%s\n' "${c[RANDOM % ${#c[@]}]}" > "$d/tx/wall-$o"; fi
+  done
+  wallset
+}
 wallset(){  # a escolha vem sempre de wall-v / wall-h conforme a orientacao ATUAL (o argumento e ignorado)
   local g f W H s wv wh d="$HOME/.config"
   g=$(screen); set -- $g; W=${1:-0}; H=${2:-0}
@@ -261,21 +304,26 @@ wallset(){  # a escolha vem sempre de wall-v / wall-h conforme a orientacao ATUA
   if [ "$W" -gt "$H" ]; then f=${wh:-${wv:-$d/wallpaper-land}}; [ -f "$f" ] || f=$d/wallpaper-land
   else f=${wv:-${wh:-$d/wallpaper}}; [ -f "$f" ] || f=$d/wallpaper; fi
   olog "wallset ${W}x${H} $([ "$W" -gt "$H" ] && echo h || echo v) $f"
+  local an=0 pos=""
+  [ -f "$f" ] && wallanimado "$f" && an=1
   if [ "$WL" = 1 ]; then
     # o Quickshell desenha o fundo (permitindo o fade); aqui só dizemos qual é
     local mark="$C/wallpaper"
     pkill -x swaybg 2>/dev/null
     if [ -f "$f" ]; then
-      [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
-      printf '%s\n' "$f" > "$mark.t" && mv "$mark.t" "$mark"
+      if [ "$an" = 1 ]; then pos=$(wallposter "$f")      # animado: vai o arquivo original; 2ª linha = miniatura (vídeo)
+      else [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H"); fi
+      if [ -n "$pos" ]; then printf '%s\n%s\n' "$f" "$pos" > "$mark.t"; else printf '%s\n' "$f" > "$mark.t"; fi
+      mv "$mark.t" "$mark"
     else
       : > "$mark.t" && mv "$mark.t" "$mark"
     fi
     return
   fi
   if [ -f "$f" ]; then
-    [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
-    hsetroot -cover "$f"
+    [ "$an" = 1 ] && f=$(wallposter "$f")           # X11 não anima: usa o 1º quadro
+    [ -f "$f" ] && [ "$W" -gt 0 ] && f=$(wallimg "$f" "$W" "$H")
+    [ -f "$f" ] && hsetroot -cover "$f"
   else hsetroot -solid '#191724'; fi
 }
 monsize(){  # tamanho REAL do output no mango (sem cache): "L A" ou "0 0"
@@ -517,18 +565,25 @@ gmove(){  # gmove -1|1: manda a janela focada para o workspace vizinho e acompan
   dispatch tagsilent,"$t",0 && dispatch view,"$t",0
 }
 overview(){ timeout 3 quickshell ipc -c tx call panel visao >/dev/null 2>&1; }
+gacao(){  # gacao <ação>: o que o gesto faz (Configurações > Gestos grava g_up/g_down/g_left/g_right)
+  case $1 in
+    fechar) gclose;;
+    overview) overview;;
+    ws_prox) wsrel 1;;
+    ws_ant) wsrel -1;;
+    mover_prox) gmove 1;;
+    mover_ant) gmove -1;;
+    painel|apps|notif|tarefas|terminal|teclado|config) timeout 3 quickshell ipc -c tx call panel "$1" >/dev/null 2>&1;;
+    *) ;;   # nenhum
+  esac
+}
 gesturewatch(){  # bloqueia lendo o FIFO (sem polling): zero custo parado
   local f="$PREFIX/var/run/tx-home/gesture.fifo" g
   [ -p "$f" ] || { mkdir -p "${f%/*}"; mkfifo "$f"; }
   exec 3<>"$f"
   while read -r g <&3; do
     glog "gesto $g"
-    case $g in
-      down) gclose;;
-      up) overview;;
-      left) gmove 1;;     # arrastar para a esquerda = proximo workspace (como paginas)
-      right) gmove -1;;
-    esac
+    case $g in up|down|left|right) gacao "$("$HOME/.local/bin/tx-visual" get "g_$g")";; esac   # padrão: up=overview down=fechar left=mover_prox right=mover_ant
   done
 }
 
@@ -595,6 +650,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
+  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|gacao|wallanim|wallposter|wallnext|wallanimado|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

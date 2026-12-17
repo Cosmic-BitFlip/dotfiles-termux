@@ -3,6 +3,8 @@
 # Esta branch (mango) usa o compositor Wayland mango com GPU (AHardwareBuffer).
 # O modo X11/lorie continua na branch "main".
 # uso: git clone https://github.com/Cosmic-BitFlip/dotfiles-termux && bash dotfiles-termux/setup.sh
+#      bash setup.sh --sem-pacotes   só copia arquivos e compila o que falta (não roda pkg update/install)
+#      (também vale TX_SKIP_PKGS=1 no ambiente)
 set -u
 R=$(cd "$(dirname "$0")" && pwd)
 T=${TMPDIR:-$PREFIX/tmp}/tx-setup.$$
@@ -10,6 +12,18 @@ B=$HOME/.tx-backup/$(date +%Y%m%d-%H%M%S)
 say(){ printf '\033[1;35m==> %s\033[0m\n' "$*"; }
 mkdir -p "$T"
 
+SKIP_PKGS=${TX_SKIP_PKGS:-0}
+for a in "$@"; do
+  case $a in
+    --sem-pacotes|--skip-pkgs|-s) SKIP_PKGS=1;;
+    -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0;;
+    *) echo "opção desconhecida: $a (use --sem-pacotes ou --help)" >&2; exit 1;;
+  esac
+done
+
+if [ "$SKIP_PKGS" = 1 ]; then
+say "pacotes: pulado (--sem-pacotes)"
+else
 say "pacotes"
 pkg update -y && pkg install -y x11-repo && apt update -y
 # instala um por um para que, se falhar, o script nao abandone silenciosamente
@@ -35,12 +49,13 @@ if [ ${#FAILED[@]} -gt 0 ]; then
   echo "AVISO: os seguintes pacotes falharam ao instalar:"
   for f in "${FAILED[@]}"; do echo "  - $f"; done
 fi
+fi   # SKIP_PKGS
 
 say "quickshell x Qt"
 # decisao: tenta versao nova do quickshell; se continuar divergente, fixa os pacotes
 # (apt-mark hold) e registra em ~/.tx-home/qt.diverge. Funciona, mas o ideal e recompilar.
 mkdir -p "$HOME/.tx-home"
-pkg upgrade -y quickshell >/dev/null 2>&1 || true
+[ "$SKIP_PKGS" = 1 ] || pkg upgrade -y quickshell >/dev/null 2>&1 || true
 QSV=$(dpkg-query -W -f='${Version}' quickshell 2>/dev/null)
 QTV=$(dpkg-query -W -f='${Version}' qt6-qtbase 2>/dev/null)
 if grep -qiE 'built against' "$HOME/.tx-home/qs.log" 2>/dev/null; then
@@ -127,7 +142,7 @@ TX_SESSION=wayland "$HOME/.local/bin/tx-tema" gen 2>/dev/null
 TX_SESSION=wayland "$HOME/.local/bin/tx-visual" apply 2>/dev/null
 
 say "wl-clipboard e wtype (compilados; nao existem no repo do Termux)"
-for p in clang git meson ninja pkg-config libwayland libwayland-protocols wayland-protocols \
+[ "$SKIP_PKGS" = 1 ] || for p in clang git meson ninja pkg-config libwayland libwayland-protocols wayland-protocols \
   libwayland-cross-scanner libxkbcommon libexpat libffi; do
   pkg install -y "$p" >/dev/null 2>&1 || true
 done
