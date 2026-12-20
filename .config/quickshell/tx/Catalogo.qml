@@ -17,6 +17,7 @@ Singleton {
   function o(pg, t, k, opcoes, tags) { return { tipo: "opc", pg: pg, t: t, k: k, opcoes: opcoes, tags: tags || "" } }
 
   readonly property var paginas: [
+    { sub: "painel", g: "\uf2d0", t: "Painel", tags: "cards abas lateral colunas layout deslizante paginas noctalia botoes inicio" },
     { sub: "tiling", g: "\uf009", t: "Tiling", tags: "layout janelas grade rolagem espaco" },
     { sub: "wall", g: "\uf03e", t: "Wallpaper", tags: "papel de parede fundo animado gif video" },
     { sub: "sessao", g: "\uf011", t: "Sessão", tags: "reiniciar desligar termux fechar tudo" },
@@ -26,6 +27,7 @@ Singleton {
     { sub: "anim", g: "\uf144", t: "Animação", tags: "transicao curva velocidade suave" },
     { sub: "comp", g: "\uf2d2", t: "Compositor", tags: "bordas gaps espaco sombra cantos arredondados" },
     { sub: "gestos", g: "\uf256", t: "Gestos", tags: "deslizar tres dedos swipe" },
+    { sub: "toque", g: "\uf25a", t: "Toque e texto", tags: "vibrar haptico feedback negrito fonte letra" },
     { sub: "notif", g: "\uf0f3", t: "Notificações", tags: "avisos cartoes nao perturbe" },
     { sub: "presets", g: "\uf0c7", t: "Presets", tags: "salvar perfis conjuntos aparencia" }
   ]
@@ -58,6 +60,7 @@ Singleton {
     s("barra", "workspaces: quantidade", "wsn", 2, 9, 1, "", "area de trabalho tags"),
     o("barra", "workspaces: cor", "wscor", cores, "area de trabalho tags"),
     o("barra", "relógio", "relogio", [{ t: "24h", v: "24h" }, { t: "12h", v: "12h" }, { t: "com segundos", v: "seg" }], "hora"),
+    o("barra", "data junto do relógio", "relogio_data", [{ t: "nenhuma", v: "nenhuma" }, { t: "curta (qui 20)", v: "curta" }, { t: "longa (qui, 20 dez)", v: "longa" }], "hora dia"),
     o("barra", "clima na barra", "clima", [{ t: "mostrar", v: 1 }, { t: "esconder", v: 0 }]),
     o("barra", "bateria", "bat", [{ t: "ícone + %", v: 1 }, { t: "só o ícone", v: 0 }]),
     // ---- aparência ----
@@ -104,6 +107,25 @@ Singleton {
     s("notif", "tempo na tela (quando o app não define)", "notif_seg", 2, 20, 1, " s", "duracao"),
     s("notif", "máximo de cartões ao mesmo tempo", "notif_max", 1, 6, 1),
     o("notif", "não perturbar", "dnd", sn, "silencio"),
+    // ---- painel ----
+    o("painel", "layout do painel", "painel", [{ t: "páginas deslizantes", v: "paginas" }, { t: "cards com abas", v: "cards" }], "cards paginas noctalia layout"),
+    o("painel", "abas do modo cards: lado", "p_lado", [{ t: "esquerda", v: "esq" }, { t: "direita", v: "dir" }], "lateral barra"),
+    o("painel", "abas do modo cards: aparência", "p_rotulos", [{ t: "só ícones", v: "icones" }, { t: "ícones e nomes", v: "texto" }], "lateral rotulos nomes"),
+    o("painel", "ao abrir o painel", "p_aba_ini", [{ t: "sempre no Início", v: "inicio" }, { t: "na última aba", v: "ultima" }], "aba inicial"),
+    s("painel", "cards por linha no Início", "p_colunas", 2, 4, 1, "", "colunas grade"),
+    s("painel", "altura do painel (modo cards)", "p_altura", 380, 700, 20, " px", "tamanho"),
+    s("painel", "espaço entre os cards", "p_gap", 4, 20, 2, " px", "gap"),
+    s("painel", "opacidade dos cards", "p_cartao_opac", 20, 100, 5, "%", "transparencia vidro"),
+    s("painel", "cantos dos cards", "p_cartao_raio", 0, 32, 2, " px", "arredondado raio"),
+    s("painel", "borda dos cards", "p_cartao_borda", 0, 4, 1, " px"),
+    // ---- toque e texto ----
+    o("toque", "vibrar ao tocar nos botões", "vibra", sn, "haptico feedback"),
+    s("toque", "duração da vibração", "vibra_ms", 10, 80, 5, " ms", "haptico"),
+    o("toque", "texto em negrito", "negrito", sn, "fonte letra peso"),
+    // ---- notificações (extras) ----
+    s("notif", "largura dos cartões", "notif_larg", 300, 640, 20, " px", "tamanho"),
+    s("notif", "cantos dos cartões", "notif_raio", 0, 32, 2, " px", "arredondado raio"),
+    s("notif", "opacidade dos cartões", "notif_opac", 30, 100, 5, "%", "transparencia vidro"),
     // ---- wallpaper ----
     o("wall", "transição entre wallpapers", "wp_trans", [{ t: "zoom suave", v: "zoom" }, { t: "fade", v: "fade" }, { t: "deslizar", v: "deslizar" }, { t: "nenhuma", v: "nenhuma" }]),
     s("wall", "duração da transição", "wp_dur", 0, 2000, 50, " ms"),

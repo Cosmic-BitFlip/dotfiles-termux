@@ -26,7 +26,7 @@ Singleton {
   property int bat: 1                // 1 = ícone + %, 0 = só o ícone
   // itens da barra: ordem da lista; "!" na frente = escondido
   property string esq_itens: "menu,ws,kbd"
-  property string dir_itens: "janela,sino,clima,bat,hora"
+  property string dir_itens: "janela,sino,clima,bat,hora,!redes"
   // aparência geral
   property string accent: "rose"     // rose | pine | iris | foam | gold | love
   property int opac: 88              // opacidade da barra (%)
@@ -83,9 +83,32 @@ Singleton {
   property int wp_pausa: 1               // pausar a animação com painéis abertos
   property int wp_auto: 0                // trocar sozinho a cada N minutos (0 = nunca)
 
+  // painel (Configurações > Painel)
+  property string painel: "paginas"      // paginas (deslizante) | cards (único, com abas laterais)
+  property string p_lado: "esq"          // lado das abas no modo cards: esq | dir
+  property string p_rotulos: "icones"    // abas: icones | texto
+  property int p_colunas: 3              // cards por linha no Início
+  property int p_altura: 560             // altura do painel no modo cards
+  property int p_gap: 8                  // espaço entre cards
+  property int p_cartao_opac: 100        // opacidade dos cards (%)
+  property int p_cartao_raio: 18
+  property int p_cartao_borda: 0
+  property string p_aba_ini: "inicio"    // ao abrir: inicio | ultima
+  property string p_abas: "rede,midia,sistema,clima,notif,agenda,janela"
+  property string p_toggles: "wifi,bt,lanterna,toque,dnd,terminal,config,!aviao,!dados,!teclado"
+  // toque e texto
+  property int vibra: 0                  // vibrar ao tocar nos botões
+  property int vibra_ms: 25
+  property int negrito: 0                // texto em negrito
+  property string relogio_data: "nenhuma" // data junto do relógio da barra: nenhuma | curta | longa
+  // cartões de notificação
+  property int notif_larg: 460
+  property int notif_raio: 18
+  property int notif_opac: 100
+
   property var padroes: ({})             // cópia dos valores acima, para o botão de restaurar
   property bool reiniciaSeMudar: false
-  readonly property var chaves: ["pos", "alt", "ico", "cutout", "margem", "forma", "borda", "menu", "ws", "wsn", "wscor", "relogio", "clima", "bat", "esq_itens", "dir_itens", "accent", "opac", "opac_painel", "opac_apps", "term_opac", "praio", "fonte_pct", "trans", "blur", "blur_cam", "blur_rad", "blur_pass", "blur_eco", "anim", "curva", "transp", "c_anim", "c_open", "c_odir", "c_close", "c_cdir", "c_dopen", "c_dclose", "c_dtag", "c_dmove", "c_move", "c_raio", "c_sombra", "c_fade", "c_inativa", "c_dim", "i3_borda", "i3_gaps", "i3_ext", "g_up", "g_down", "g_left", "g_right", "notif_pos", "notif_seg", "notif_max", "notif_urg", "dnd", "wp_trans", "wp_dur", "wpanim", "wp_pausa", "wp_auto"]
+  readonly property var chaves: ["pos", "alt", "ico", "cutout", "margem", "forma", "borda", "menu", "ws", "wsn", "wscor", "relogio", "clima", "bat", "esq_itens", "dir_itens", "accent", "opac", "opac_painel", "opac_apps", "term_opac", "praio", "fonte_pct", "trans", "blur", "blur_cam", "blur_rad", "blur_pass", "blur_eco", "anim", "curva", "transp", "c_anim", "c_open", "c_odir", "c_close", "c_cdir", "c_dopen", "c_dclose", "c_dtag", "c_dmove", "c_move", "c_raio", "c_sombra", "c_fade", "c_inativa", "c_dim", "i3_borda", "i3_gaps", "i3_ext", "g_up", "g_down", "g_left", "g_right", "notif_pos", "notif_seg", "notif_max", "notif_urg", "dnd", "wp_trans", "wp_dur", "wpanim", "wp_pausa", "wp_auto", "painel", "p_lado", "p_rotulos", "p_colunas", "p_altura", "p_gap", "p_cartao_opac", "p_cartao_raio", "p_cartao_borda", "p_aba_ini", "p_abas", "p_toggles", "vibra", "vibra_ms", "negrito", "relogio_data", "notif_larg", "notif_raio", "notif_opac"]
   Component.onCompleted: {
     var p = {}
     chaves.forEach(function (k) { p[k] = v[k] })

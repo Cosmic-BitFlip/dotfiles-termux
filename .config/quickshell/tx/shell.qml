@@ -45,7 +45,24 @@ PanelWindow {
   property int    pgRec: 3
   property var    dirs: [{ t: "\uf062", v: "up" }, { t: "\uf063", v: "down" }, { t: "\uf060", v: "left" }, { t: "\uf061", v: "right" }]
   property string vista: "paginas"      // paginas | calendario | todo | config | janela | notif
-  property int    painelAltura: vista === "config" ? 520 : vista === "notif" || vista === "todo" ? 480 : (cfg.busca || cfg.sub === "wall") ? 560 : 340
+  property int    painelAltura: cartoes ? Math.max(Visual.p_altura, vista === "config" ? ((cfg.busca || cfg.sub === "wall") ? 560 : 520) : 0) : vista === "config" ? 520 : vista === "notif" || vista === "todo" ? 480 : (cfg.busca || cfg.sub === "wall") ? 560 : 340
+  // ---- modo cards (Configurações > Painel) ----
+  readonly property bool cartoes: Visual.painel === "cards"
+  property string aba: "inicio"          // aba do modo cards: inicio | rede | midia | sistema | clima (notif, agenda, janela e ajustes usam as vistas de sempre)
+  readonly property int larguraLateral: !cartoes ? 0 : (Visual.p_rotulos === "texto" ? 168 : 76)
+  readonly property int mEsq: 14 + ((cartoes && Visual.p_lado !== "dir") ? larguraLateral : 0)
+  readonly property int mDir: 14 + ((cartoes && Visual.p_lado === "dir") ? larguraLateral : 0)
+  readonly property real larguraUtil: Math.max(260, cx.width - mEsq - mDir)
+  readonly property var todosAbas: ["rede", "midia", "sistema", "clima", "notif", "agenda", "janela"]
+  readonly property var todosTog: ["wifi", "bt", "lanterna", "toque", "dnd", "terminal", "config", "aviao", "dados", "teclado"]
+  readonly property var nomesAbas: ({ rede: "rede", midia: "mídia", sistema: "sistema", clima: "clima", notif: "notificações", agenda: "agenda", janela: "janelas" })
+  readonly property var nomesTog: ({ wifi: "Wi-Fi", bt: "Bluetooth", lanterna: "lanterna", toque: "modo de toque", dnd: "não perturbar", terminal: "terminal", config: "ajustes", aviao: "modo avião", dados: "dados móveis", teclado: "teclado" })
+  readonly property var ocultosPadrao: ["redes", "aviao", "dados", "teclado"]   // itens novos que entram desligados em listas já salvas
+  readonly property var abasAtivas: lerOrdem(Visual.p_abas, todosAbas).filter(function (x) { return x.on }).map(function (x) { return x.k })
+  readonly property var togAtivos: lerOrdem(Visual.p_toggles, todosTog).filter(function (x) { return x.on }).map(function (x) { return x.k })
+  readonly property int nNotif: nt.item ? nt.item.lista.values.length : 0
+  property bool redeNaBarra: false
+  property var    rd: dado(dRad.texto)   // rádios: { wifi, bt, aviao, dados, root }
   property var    agora: new Date()
   property var    wth: dado(dClima.texto)
   property var    bt: dado(dBat.texto)
@@ -59,8 +76,8 @@ PanelWindow {
   property var    tagsOcupados: []      // índices de tags com janelas
   property int    ordemVista: ({ paginas: 0, janela: 1, notif: 2, calendario: 3, todo: 4, config: 5 })[vista]
   readonly property var todosEsq: ["menu", "ws", "kbd"]
-  readonly property var todosDir: ["janela", "sino", "clima", "bat", "hora"]
-  readonly property var nomesItens: ({ menu: "menu de apps", ws: "workspaces", kbd: "teclado", janela: "janela / layout", sino: "notificações", clima: "clima", bat: "bateria", hora: "relógio" })
+  readonly property var todosDir: ["janela", "sino", "clima", "bat", "hora", "redes"]
+  readonly property var nomesItens: ({ menu: "menu de apps", ws: "workspaces", kbd: "teclado", janela: "janela / layout", sino: "notificações", clima: "clima", bat: "bateria", hora: "relógio", redes: "Wi-Fi e Bluetooth" })
   property var    tarefas: []           // lista de tarefas [{ ok, t }], salva em ~/.config/tx/todo (uma por linha: 0|texto ou 1|texto)
   readonly property int pendentes: tarefas.filter(function (x) { return !x.ok }).length
   Process { running: true; command: ["sh", "-c", 'cat "$HOME/.config/tx/todo" 2>/dev/null']
@@ -104,10 +121,97 @@ PanelWindow {
   }
   // abre/fecha o painel numa vista (e numa aba, se pag for dado)
   function mostrar(v, pag) {
+    if (cartoes && v === "paginas") {
+      var alvo = pag === pgClima ? "clima" : pag === pgMidia ? "midia" : pag === pgRec ? "sistema"
+        : pag === undefined ? (((aberto && vista === "paginas") || Visual.p_aba_ini === "ultima") ? aba : "inicio") : "inicio"
+      mostrarAba(alvo); return
+    }
     if (aberto && vista === v && (v !== "paginas" || pag === undefined || paginas.currentIndex === pag)) { aberto = false; return }
     vista = v
     if (pag !== undefined) paginas.currentIndex = pag
     aberto = true
+  }
+  function mostrarAba(k) {
+    if (aberto && vista === "paginas" && aba === k) { aberto = false; return }
+    aba = k; vista = "paginas"; aberto = true
+  }
+  function irAba(k) {
+    if (k === "notif") vista = "notif"
+    else if (k === "agenda") vista = vista === "todo" ? "todo" : "calendario"
+    else if (k === "janela") vista = "janela"
+    else if (k === "ajustes") { if (vista === "config") { cfg.sub = ""; cfg.fam = "" } vista = "config" }
+    else { aba = k; vista = "paginas" }
+  }
+  function abaAtiva(k) {
+    if (k === "notif") return vista === "notif"
+    if (k === "agenda") return vista === "calendario" || vista === "todo"
+    if (k === "janela") return vista === "janela"
+    if (k === "ajustes") return vista === "config"
+    return vista === "paginas" && aba === k
+  }
+  function abaGlifo(k) { return ({ rede: "\uf1eb", midia: "\uf001", sistema: "\uf2db", clima: "\uf0c2", notif: pausado ? "\uf1f6" : "\uf0f3", agenda: "\uf073", janela: "\uf2d0" })[k] || "\uf111" }
+  function abaNome(k) { return nomesAbas[k] || k }
+  function abaSelo(k) { return k === "notif" ? nNotif : k === "agenda" ? pendentes : 0 }
+  function abrirRede() { if (cartoes) mostrarAba("rede"); else mostrar("paginas", pgFerr) }
+  // largura de um card que ocupa "span" colunas do Início
+  function larg(span) {
+    var n = Visual.p_colunas, g = Visual.p_gap, k = Math.max(1, Math.min(span, n))
+    var c = (larguraUtil - (n - 1) * g) / n
+    return Math.floor(c * k + (k - 1) * g)
+  }
+  function meia() { return Math.max(1, Math.floor(Visual.p_colunas / 2)) }
+  function tocar() { if (Visual.vibra === 1) Quickshell.execDetached([ctl, "vibrar", String(Visual.vibra_ms)]) }
+  function dataBarra() {
+    return Visual.relogio_data === "curta" ? "  " + Qt.locale("pt_BR").toString(agora, "ddd d")
+         : Visual.relogio_data === "longa" ? "  " + Qt.locale("pt_BR").toString(agora, "ddd, d MMM") : ""
+  }
+  // rádios (Wi-Fi, Bluetooth, dados, avião): com root ligam/desligam direto; sem root abrem o painel do Android
+  function radioOn(k) { var v = rd[k]; if (v === 1) return true; if (v === 0) return false; return k === "wifi" && wf.on === 1 }
+  function estadoRadio(k) { var v = rd[k]; return v === 1 ? "ligado" : v === 0 ? "desligado" : "abrir ajustes" }
+  function radio(k) {
+    Quickshell.execDetached([ctl, "radio", k, "toggle"])
+    if (rd.root === 1) atrasoRad.restart(); else aberto = false
+  }
+  function android(acao) {
+    aberto = false
+    Quickshell.execDetached(["sh", "-c", 'timeout -s KILL 10 am start -a "$1" </dev/null >/dev/null 2>&1', "sh", acao])
+  }
+  function estadoBat() { var st = bt.s; return st === "CHARGING" ? "carregando" : st === "FULL" ? "completa" : "descarregando" }
+  function detalheBat() {
+    var r = estadoBat()
+    if (bt.t && bt.t !== "?") r += "  ·  " + bt.t + " °C"
+    if (bt.i !== undefined) r += "  ·  " + bt.i + " mA"
+    if (bt.v) r += "  ·  " + bt.v + " mV"
+    return r
+  }
+  function corBat() { return bt.s === "CHARGING" ? cFoam : ((bt.p || 0) <= 20 ? cLove : cRose) }
+  // botões do Início
+  function togToque() {
+    var m = ({ direct: ["\udb81\udf41", "toque"], trackpad: ["\udb81\udff8", "trackpad"], simulated: ["\udb80\udf7d", "mouse"] })[tg.modo]
+    return m || ["\uf25a", "modo"]
+  }
+  function togGlifo(k) {
+    return k === "wifi" ? "\uf1eb" : k === "bt" ? "\uf294" : k === "lanterna" ? "\uf0eb" : k === "toque" ? togToque()[0]
+         : k === "dnd" ? (pausado ? "\uf1f6" : "\uf0f3") : k === "terminal" ? "\uf120" : k === "config" ? "\uf013"
+         : k === "aviao" ? "\uf072" : k === "dados" ? "\uf012" : "\uf11c"
+  }
+  function togNome(k) { return k === "toque" ? togToque()[1] : (nomesTog[k] || k) }
+  function togLigado(k) {
+    return (k === "wifi" || k === "bt" || k === "aviao" || k === "dados") ? radioOn(k) : k === "lanterna" ? tg.torch === 1 : k === "dnd" ? pausado : false
+  }
+  function togEstado(k) {
+    if (k === "wifi") return wf.on === 1 ? String(wf.s) : ""
+    if (k === "bt" || k === "aviao" || k === "dados") return rd[k] === 1 ? "ligado" : rd[k] === 0 ? "desligado" : ""
+    return ""
+  }
+  function togAcao(k) {
+    if (k === "wifi" || k === "bt" || k === "aviao" || k === "dados") { radio(k); return }
+    if (k === "lanterna") { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); atrasoTog.restart() }
+    else if (k === "toque") { Quickshell.execDetached(["tx-ctl", "touchmode"]); atrasoTog.restart() }
+    else if (k === "dnd") alternarDnd()
+    else if (k === "terminal") { Quickshell.execDetached(["foot"]); aberto = false }
+    else if (k === "config") vista = "config"
+    else if (k === "teclado") Quickshell.execDetached(["tx-ctl", "kbd"])
   }
   // muda um ajuste visual na hora; posição e altura mexem no espaço reservado, então reiniciam a barra
   function visual(k, v) {
@@ -144,7 +248,7 @@ PanelWindow {
       x = x.trim(); var on = x.charAt(0) !== "!"; if (!on) x = x.slice(1)
       if (todos.indexOf(x) >= 0 && !vistos[x]) { vistos[x] = 1; r.push({ k: x, on: on }) }
     })
-    todos.forEach(function (k) { if (!vistos[k]) r.push({ k: k, on: true }) })
+    todos.forEach(function (k) { if (!vistos[k]) r.push({ k: k, on: ocultosPadrao.indexOf(k) < 0 }) })
     return r
   }
   function gravarOrdem(chave, a) { visual(chave, a.map(function (x) { return (x.on ? "" : "!") + x.k }).join(",")) }
@@ -157,6 +261,7 @@ PanelWindow {
   function refazerBarra() {
     modEsq.clear(); lerOrdem(Visual.esq_itens, todosEsq).forEach(function (x) { if (x.on) modEsq.append({ k: x.k }) })
     modDir.clear(); lerOrdem(Visual.dir_itens, todosDir).forEach(function (x) { if (x.on) modDir.append({ k: x.k }) })
+    redeNaBarra = lerOrdem(Visual.dir_itens, todosDir).some(function (x) { return x.k === "redes" && x.on })
   }
   Component.onCompleted: refazerBarra()
   Connections { target: Visual
@@ -167,7 +272,7 @@ PanelWindow {
   }
 
   // ---------- componentes reutilizáveis ----------
-  component Txt: Text { color: bar.cTexto; font.family: bar.fonte; font.pixelSize: Visual.fs(18) }
+  component Txt: Text { color: bar.cTexto; font.family: bar.fonte; font.pixelSize: Visual.fs(18); font.bold: Visual.negrito === 1 }
 
   component Icone: Item {              // botão só com ícone
     property string glifo: ""
@@ -180,7 +285,7 @@ PanelWindow {
     width: largura; height: alto
     Rectangle { anchors.fill: parent; anchors.margins: 3; radius: 16; color: parent.fundo }
     Txt { anchors.centerIn: parent; text: parent.glifo; color: parent.cor; font.pixelSize: parent.tamanho }
-    MouseArea { anchors.fill: parent; onClicked: parent.toque() }
+    MouseArea { anchors.fill: parent; onClicked: { bar.tocar(); parent.toque() } }
   }
 
   component Chip: Item {               // ícone + valor, na pílula da direita
@@ -192,7 +297,98 @@ PanelWindow {
     Row { id: linha; anchors.centerIn: parent; spacing: parent.glifo.length === 0 ? 0 : 5
       Txt { text: parent.parent.glifo; color: parent.parent.cor; font.pixelSize: bar.ico - 3 }
       Txt { text: parent.parent.valor; color: parent.parent.cor; font.pixelSize: bar.ico - 5 } }
-    MouseArea { anchors.fill: parent; onClicked: parent.toque() }
+    MouseArea { anchors.fill: parent; onClicked: { bar.tocar(); parent.toque() } }
+  }
+
+  // ---------- modo cards (Configurações > Painel) ----------
+  component Cartao: Rectangle {        // card base: cor, opacidade, cantos e borda vêm de Configurações > Painel
+    id: ct
+    property color cor: bar.cCartao
+    property bool tocavel: false
+    signal toque()
+    radius: Visual.p_cartao_raio
+    color: Qt.rgba(cor.r, cor.g, cor.b, Visual.p_cartao_opac / 100)
+    border.width: Visual.p_cartao_borda; border.color: bar.cMudo
+    Behavior on color { ColorAnimation { duration: 160 } }
+    MouseArea { anchors.fill: parent; enabled: ct.tocavel; onClicked: { bar.tocar(); ct.toque() } }
+  }
+
+  component Ladrilho: Cartao {         // botão de alternar: ícone, nome e estado; ligado = cor de destaque
+    id: ld
+    property string glifo: ""
+    property string nome: ""
+    property string estado: ""
+    property bool ligado: false
+    tocavel: true
+    cor: ligado ? bar.cPine : bar.cCartao
+    Column { anchors.centerIn: parent; width: parent.width - 12; spacing: 3
+      Txt { anchors.horizontalCenter: parent.horizontalCenter; text: ld.glifo; font.pixelSize: Visual.fs(26); color: ld.ligado ? Tema.base : bar.cRose }
+      Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: ld.nome; font.pixelSize: Visual.fs(14); color: ld.ligado ? Tema.base : bar.cTexto }
+      Txt { visible: ld.estado !== ""; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: ld.estado; font.pixelSize: Visual.fs(12); color: ld.ligado ? Tema.base : bar.cMudo }
+    }
+  }
+
+  component CartaoSlider: Cartao {     // volume e brilho: ícone + slider + valor
+    id: cs
+    property string glifo: ""
+    property real valor: 50
+    property real de: 0
+    property real ate: 100
+    signal solto(int v)
+    Row { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 10
+      Txt { anchors.verticalCenter: parent.verticalCenter; width: 30; text: cs.glifo; color: bar.cRose; font.pixelSize: Visual.fs(24) }
+      Barra { id: bs; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 30 - 56 - 20; from: cs.de; to: cs.ate; value: cs.valor
+        onPressedChanged: if (!pressed) cs.solto(Math.round(value)) }
+      Txt { anchors.verticalCenter: parent.verticalCenter; width: 56; horizontalAlignment: Text.AlignRight; font.pixelSize: Visual.fs(16)
+        text: Math.round(bs.pressed ? bs.value : cs.valor) + "%" }
+    }
+  }
+
+  component Medidor: Cartao {          // bateria, memória, disco: número grande, legenda e barrinha
+    id: md
+    property string glifo: ""
+    property string titulo: ""
+    property string numero: ""
+    property string legenda: ""
+    property real fracao: -1
+    property color realce: bar.cRose
+    Column { anchors.fill: parent; anchors.margins: 12; spacing: 2
+      Row { spacing: 6
+        Txt { text: md.glifo; color: md.realce; font.pixelSize: Visual.fs(18) }
+        Txt { anchors.verticalCenter: parent.verticalCenter; text: md.titulo; color: bar.cSub; font.pixelSize: Visual.fs(13) } }
+      Txt { text: md.numero; font.bold: true; font.pixelSize: Visual.fs(26); color: md.realce }
+      Txt { width: parent.width; elide: Text.ElideRight; text: md.legenda; font.pixelSize: Visual.fs(12); color: bar.cMudo }
+      Rectangle { visible: md.fracao >= 0; width: parent.width; height: 6; radius: 3; color: Qt.alpha(bar.cMudo, 0.35)
+        Rectangle { width: parent.width * Math.max(0, Math.min(1, md.fracao)); height: parent.height; radius: 3; color: md.realce } }
+    }
+  }
+
+  component Aba: Item {                // conteúdo de uma aba do modo cards: some e entra com fade
+    id: ab
+    property string nome: ""
+    readonly property bool ativa: bar.vista === "paginas" && bar.aba === nome
+    enabled: ativa
+    opacity: ativa ? 1 : 0
+    visible: opacity > 0.01
+    Behavior on opacity { NumberAnimation { duration: Visual.durT(); easing.type: Easing.OutCubic } }
+  }
+
+  component AbaBotao: Item {           // botão da barra lateral do modo cards
+    id: bb
+    property string glifo: ""
+    property string nome: ""
+    property bool ativa: false
+    property int selo: 0
+    signal toque()
+    height: 50
+    Rectangle { anchors.fill: parent; anchors.margins: 3; radius: Visual.p_cartao_raio; color: bb.ativa ? Qt.alpha(bar.cRose, 0.22) : "transparent"
+      Behavior on color { ColorAnimation { duration: 140 } } }
+    Row { anchors.verticalCenter: parent.verticalCenter; x: Visual.p_rotulos === "texto" ? 14 : (bb.width - 24) / 2; spacing: 12
+      Txt { width: 24; horizontalAlignment: Text.AlignHCenter; text: bb.glifo; color: bb.ativa ? bar.cRose : bar.cSub; font.pixelSize: Visual.fs(22) }
+      Txt { visible: Visual.p_rotulos === "texto"; anchors.verticalCenter: parent.verticalCenter; text: bb.nome; color: bb.ativa ? bar.cTexto : bar.cSub; font.pixelSize: Visual.fs(16) } }
+    Rectangle { visible: bb.selo > 0; width: 18; height: 18; radius: 9; color: bar.cLove; anchors.top: parent.top; anchors.topMargin: 4; anchors.right: parent.right; anchors.rightMargin: 6
+      Txt { anchors.centerIn: parent; text: bb.selo > 9 ? "9+" : String(bb.selo); font.pixelSize: 11; font.bold: true; color: Tema.base } }
+    MouseArea { anchors.fill: parent; onClicked: { bar.tocar(); bb.toque() } }
   }
 
   component Barra: Slider {            // slider no estilo rose
@@ -352,13 +548,14 @@ PanelWindow {
     property string titulo: ""
     property string chave: ""
     property var todos: []
+    property var nomes: bar.nomesItens
     readonly property var lista: bar.lerOrdem(Visual[chave], todos)
     width: parent ? parent.width : 0; spacing: 6
     Txt { text: oe.titulo; color: bar.cSub; font.pixelSize: Visual.fs(16); width: parent.width; wrapMode: Text.Wrap }
     Repeater { model: oe.lista
       Rectangle { required property var modelData; required property int index
         width: oe.width; height: 52; radius: 14; color: bar.cCartao; opacity: modelData.on ? 1 : 0.55
-        Txt { x: 14; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Visual.fs(17); text: bar.nomesItens[modelData.k] || modelData.k }
+        Txt { x: 14; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Visual.fs(17); text: oe.nomes[modelData.k] || modelData.k }
         Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 2
           Icone { glifo: "\uf062"; largura: 56; alto: 48; tamanho: 18; cor: index > 0 ? bar.cTexto : bar.cMudo; onToque: bar.moverItem(oe.chave, oe.todos, index, -1) }
           Icone { glifo: "\uf063"; largura: 56; alto: 48; tamanho: 18; cor: index < oe.lista.length - 1 ? bar.cTexto : bar.cMudo; onToque: bar.moverItem(oe.chave, oe.todos, index, 1) }
@@ -395,6 +592,9 @@ PanelWindow {
   Dados { id: dTog;   comando: ["tx-ctl", "toggles"]; cada: 4000; ativo: bar.aberto }
   Dados { id: dGpu;   comando: ["tx-gpu", "show"];    cada: 600000; ativo: bar.aberto && cfg.sub === "sessao" }
   Dados { id: dWifi;  comando: ["tx-ctl", "wifi"];    cada: 15000; ativo: bar.aberto }
+  Dados { id: dRad;   comando: [bar.ctl, "radios"];   cada: bar.aberto ? 4000 : 30000; ativo: bar.aberto || bar.redeNaBarra }
+  Timer { id: atrasoRad; interval: 900; onTriggered: dRad.atualizar() }
+  Timer { id: atrasoTog; interval: 700; onTriggered: dTog.atualizar() }
 
   Timer { id: orient; interval: 150; onTriggered: Quickshell.execDetached(["tx-ctl", "orient"]) }
   Timer { id: recVis; interval: 1500; onTriggered: Visual.recarregar() }
@@ -470,8 +670,14 @@ PanelWindow {
         cor: bar.bt.s === "CHARGING" ? bar.cFoam : (bar.bt.p <= 20 ? bar.cLove : bar.cTexto)
         onToque: bar.mostrar("paginas", bar.pgRec) }
           }
+          DelegateChoice { roleValue: "redes"
+            Row {
+              Chip { glifo: "\uf1eb"; cor: bar.radioOn("wifi") ? bar.cTexto : bar.cMudo; onToque: bar.abrirRede() }
+              Chip { glifo: "\uf294"; cor: bar.radioOn("bt") ? bar.cFoam : bar.cMudo; onToque: bar.abrirRede() }
+            }
+          }
           DelegateChoice { roleValue: "hora"
-        Chip { glifo: ""; valor: bar.hora(); onToque: bar.mostrar("calendario") }
+        Chip { glifo: ""; valor: bar.hora() + bar.dataBarra(); onToque: bar.mostrar("calendario") }
           }
         }
       }
@@ -614,6 +820,7 @@ PanelWindow {
     function visuais(): void { Visual.recarregar(true) }     // tx-visual preset load
     // ações dos gestos (Configurações > Gestos)
     function painel(): void { bar.mostrar("paginas") }
+    function aba(k: string): void { bar.aberto = true; bar.irAba(k) }     // modo cards: inicio | rede | midia | sistema | clima | notif | agenda | janela | ajustes
     function notif(): void { bar.mostrar("notif") }
     function terminal(): void { Quickshell.execDetached(["foot"]) }
     function tarefas(): void { bar.mostrar("todo") }
@@ -639,7 +846,7 @@ PanelWindow {
     anchors { top: Visual.pos !== "base"; bottom: Visual.pos === "base"; left: true; right: true }
     // a camada overlay ja e deslocada pela zona exclusiva da barra: margem 0 encosta nela
     margins { top: 0; bottom: 0; left: Visual.margem; right: Visual.margem }
-    implicitHeight: 560
+    implicitHeight: Math.max(560, bar.painelAltura + 6)
     exclusiveZone: 0
     focusable: bar.aberto && (cfg.teclado || bar.vista === "todo")
     visible: bar.aberto || cx.opacity > 0 || bar.volVisivel || nt.mostrando
@@ -665,7 +872,7 @@ PanelWindow {
       id: nt
       source: "Notificacoes.qml"
       property bool mostrando: item ? item.temCartao : false
-      width: 460; height: item ? item.altura : 0
+      width: Visual.notif_larg; height: item ? item.altura : 0
       x: Visual.notif_pos === "esquerda" ? 0 : Visual.notif_pos === "centro" ? (parent.width - width) / 2 : parent.width - width
       y: Visual.pos === "base" ? parent.height - height : 0
       onLoaded: item.fonte = bar.fonte }
@@ -699,10 +906,121 @@ PanelWindow {
       Timer { id: seguro; interval: 3000; onTriggered: { veu.cheio = true; veu.gravado = true; veu.tentar() } }
     }
 
+    Rectangle {                        // barra lateral do modo cards: Início, abas escolhidas e Ajustes
+      id: lateral
+      visible: bar.cartoes
+      z: 50
+      width: bar.larguraLateral
+      anchors.top: parent.top; anchors.bottom: parent.bottom
+      anchors.left: Visual.p_lado === "dir" ? undefined : parent.left
+      anchors.right: Visual.p_lado === "dir" ? parent.right : undefined
+      color: "transparent"
+      Rectangle { width: 1; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.topMargin: 14; anchors.bottomMargin: 14; color: bar.cCartao
+        anchors.right: Visual.p_lado === "dir" ? undefined : parent.right
+        anchors.left: Visual.p_lado === "dir" ? parent.left : undefined }
+      AbaBotao { id: abaIni; x: 4; y: 8; width: parent.width - 9; glifo: "\uf015"; nome: "Início"; ativa: bar.abaAtiva("inicio"); onToque: bar.irAba("inicio") }
+      Flickable { x: 4; width: parent.width - 9; anchors.top: abaIni.bottom; anchors.topMargin: 4; anchors.bottom: abaAjustes.top; anchors.bottomMargin: 4
+        clip: true; contentHeight: colAbas.height; boundsBehavior: Flickable.StopAtBounds
+        Column { id: colAbas; width: parent.width; spacing: 2
+          Repeater { model: bar.abasAtivas
+            AbaBotao { required property string modelData; width: colAbas.width
+              glifo: bar.abaGlifo(modelData); nome: bar.abaNome(modelData); ativa: bar.abaAtiva(modelData); selo: bar.abaSelo(modelData)
+              onToque: bar.irAba(modelData) } } } }
+      AbaBotao { id: abaAjustes; x: 4; width: parent.width - 9; anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+        glifo: "\uf013"; nome: "Ajustes"; ativa: bar.abaAtiva("ajustes"); onToque: bar.irAba("ajustes") }
+    }
+
     // --- abas deslizáveis ---
     Vista { nome: "paginas"; ordem: 0; anchors.fill: parent
+    Item {                             // modo cards: Início, Rede, Mídia, Sistema e Clima ao lado da barra lateral
+      id: areaCards
+      visible: bar.cartoes
+      anchors.fill: parent
+      anchors.leftMargin: bar.mEsq; anchors.rightMargin: bar.mDir; anchors.topMargin: 14; anchors.bottomMargin: 14
+
+      Aba { nome: "inicio"; anchors.fill: parent
+        Flickable { anchors.fill: parent; clip: true; contentHeight: fluxoIni.height; boundsBehavior: Flickable.StopAtBounds
+          Flow { id: fluxoIni; width: parent.width; spacing: Visual.p_gap
+            Cartao { width: bar.larg(9); height: 96; tocavel: true; onToque: bar.mostrarAba("clima")
+              Column { anchors.left: parent.left; anchors.leftMargin: 18; anchors.verticalCenter: parent.verticalCenter
+                Txt { text: bar.hora(); font.pixelSize: Visual.fs(38); font.bold: true; color: bar.cRose }
+                Txt { text: Qt.locale("pt_BR").toString(bar.agora, "dddd, d 'de' MMMM"); font.pixelSize: Visual.fs(14); color: bar.cSub } }
+              Column { anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                Txt { anchors.right: parent.right; text: "\uf0c2  " + (bar.wth.t || "?").replace("+", ""); font.pixelSize: Visual.fs(22); color: bar.cFoam }
+                Txt { anchors.right: parent.right; text: bar.wth.c || ""; font.pixelSize: Visual.fs(13); color: bar.cSub } } }
+            CartaoSlider { width: bar.larg(9); height: 64; glifo: "\uf028"; valor: Number(dVol.texto) || 50
+              onSolto: function (x) { Quickshell.execDetached(["tx-ctl", "vol", String(x)]) } }
+            CartaoSlider { width: bar.larg(9); height: 64; glifo: "\uf185"; de: 20; valor: Number(dBri.texto) || 60
+              onSolto: function (x) { Quickshell.execDetached(["tx-ctl", "bri", String(x)]) } }
+            Repeater { model: bar.togAtivos
+              Ladrilho { required property string modelData; width: bar.larg(1); height: 84
+                glifo: bar.togGlifo(modelData); nome: bar.togNome(modelData); estado: bar.togEstado(modelData); ligado: bar.togLigado(modelData)
+                onToque: bar.togAcao(modelData) } }
+            Medidor { width: bar.larg(1); height: 108; tocavel: true; onToque: bar.mostrarAba("sistema")
+              glifo: bar.iconeBateria(bar.bt.p || 0, bar.bt.s); titulo: "bateria"; numero: (bar.bt.p || 0) + "%"; legenda: bar.estadoBat()
+              fracao: (bar.bt.p || 0) / 100; realce: bar.corBat() }
+            Medidor { width: bar.larg(1); height: 108; glifo: "\uf2db"; titulo: "memória"; numero: (bar.sy.ramp || 0) + "%"; legenda: bar.sy.ram || ""
+              fracao: (bar.sy.ramp || 0) / 100; realce: bar.cRose }
+            Medidor { width: bar.larg(1); height: 108; glifo: "\uf0a0"; titulo: "armazenamento"; numero: (bar.sy.diskp || 0) + "%"; legenda: bar.sy.disk || ""
+              fracao: (bar.sy.diskp || 0) / 100; realce: bar.cPine }
+          } } }
+
+      Aba { nome: "rede"; anchors.fill: parent
+        Flickable { anchors.fill: parent; clip: true; contentHeight: fluxoRede.height; boundsBehavior: Flickable.StopAtBounds
+          Flow { id: fluxoRede; width: parent.width; spacing: Visual.p_gap
+            Cartao { width: bar.larg(9); height: 104; tocavel: true; onToque: bar.radio("wifi")
+              Row { anchors.fill: parent; anchors.margins: 16; spacing: 14
+                Txt { anchors.verticalCenter: parent.verticalCenter; width: 44; text: "\uf1eb"; font.pixelSize: Visual.fs(34); color: bar.radioOn("wifi") ? bar.cFoam : bar.cMudo }
+                Column { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 58
+                  Txt { width: parent.width; elide: Text.ElideRight; font.bold: true
+                    text: bar.wf.on === 1 ? bar.wf.s : (bar.radioOn("wifi") ? "ligado, sem conexão" : "desligado") }
+                  Txt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Visual.fs(14); color: bar.cSub
+                    text: bar.wf.on === 1 ? bar.wf.r + " dBm  ·  " + bar.wf.v + " Mb/s  ·  " + (bar.wf.f > 5000 ? "5 GHz" : "2,4 GHz") : "toque para " + (bar.radioOn("wifi") ? "desligar" : "ligar") } } } }
+            Ladrilho { width: bar.larg(1); height: 92; glifo: "\uf294"; nome: "Bluetooth"; estado: bar.estadoRadio("bt"); ligado: bar.radioOn("bt"); onToque: bar.radio("bt") }
+            Ladrilho { width: bar.larg(1); height: 92; glifo: "\uf012"; nome: "Dados móveis"; estado: bar.estadoRadio("dados"); ligado: bar.radioOn("dados"); onToque: bar.radio("dados") }
+            Ladrilho { width: bar.larg(1); height: 92; glifo: "\uf072"; nome: "Modo avião"; estado: bar.estadoRadio("aviao"); ligado: bar.radioOn("aviao"); onToque: bar.radio("aviao") }
+            Cartao { width: bar.larg(9); height: 56; tocavel: true; onToque: bar.android("android.settings.WIFI_SETTINGS")
+              Txt { anchors.centerIn: parent; text: "\uf1eb  ajustes de Wi-Fi do Android"; font.pixelSize: Visual.fs(16); color: bar.cSub } }
+            Cartao { width: bar.larg(9); height: 56; tocavel: true; onToque: bar.android("android.settings.BLUETOOTH_SETTINGS")
+              Txt { anchors.centerIn: parent; text: "\uf294  ajustes de Bluetooth do Android"; font.pixelSize: Visual.fs(16); color: bar.cSub } }
+            Txt { visible: bar.rd.root !== 1; width: parent.width; wrapMode: Text.Wrap; color: bar.cMudo; font.pixelSize: Visual.fs(13)
+              text: "Sem root agora: os botões abrem o painel do Android em vez de ligar e desligar direto." }
+          } } }
+
+      Aba { nome: "midia"; anchors.fill: parent
+        Cartao { anchors.fill: parent; clip: true
+          Loader { id: midiaC; anchors.fill: parent; source: "Midia.qml"; onLoaded: item.fonte = bar.fonte }
+          Binding { target: midiaC.item; property: "ativo"; when: midiaC.item !== null
+            value: bar.aberto && bar.cartoes && bar.vista === "paginas" && bar.aba === "midia" }
+          Txt { anchors.centerIn: parent; visible: midiaC.status !== Loader.Ready; color: bar.cMudo; text: "\uf001  mídia indisponível" } } }
+
+      Aba { nome: "sistema"; anchors.fill: parent
+        Flickable { anchors.fill: parent; clip: true; contentHeight: fluxoSis.height; boundsBehavior: Flickable.StopAtBounds
+          Flow { id: fluxoSis; width: parent.width; spacing: Visual.p_gap
+            Medidor { width: bar.larg(9); height: 112; glifo: bar.iconeBateria(bar.bt.p || 0, bar.bt.s); titulo: "bateria"; numero: (bar.bt.p || 0) + "%"; legenda: bar.detalheBat()
+              fracao: (bar.bt.p || 0) / 100; realce: bar.corBat() }
+            Medidor { width: bar.larg(bar.meia()); height: 112; glifo: "\uf2db"; titulo: "memória"; numero: (bar.sy.ramp || 0) + "%"; legenda: bar.sy.ram || ""
+              fracao: (bar.sy.ramp || 0) / 100; realce: bar.cRose }
+            Medidor { width: bar.larg(bar.meia()); height: 112; glifo: "\uf0a0"; titulo: "armazenamento"; numero: (bar.sy.diskp || 0) + "%"; legenda: bar.sy.disk || ""
+              fracao: (bar.sy.diskp || 0) / 100; realce: bar.cPine }
+          } } }
+
+      Aba { nome: "clima"; anchors.fill: parent
+        Cartao { anchors.fill: parent
+          Column { anchors.centerIn: parent; width: parent.width - 32; spacing: 6
+            Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: bar.hora(); font.pixelSize: Visual.fs(64); font.bold: true; color: bar.cRose }
+            Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; color: bar.cSub
+              text: Qt.locale("pt_BR").toString(bar.agora, "dddd, d 'de' MMMM") }
+            Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; font.pixelSize: Visual.fs(24); color: bar.cFoam
+              text: "\uf0c2  " + (bar.wth.t || "?").replace("+", "") + "   " + (bar.wth.c || "") }
+            Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; font.pixelSize: Visual.fs(15); color: bar.cSub
+              text: "sensação " + (bar.wth.f || "?") + "   vento " + (bar.wth.w || "?") + "   umidade " + (bar.wth.h || "?") }
+            Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; font.pixelSize: Visual.fs(14); color: bar.cMudo; text: bar.wth.l || "" } } } }
+    }
+
     SwipeView {
       id: paginas
+      visible: !bar.cartoes; enabled: !bar.cartoes
       anchors.fill: parent; anchors.bottomMargin: 28
 
       // ferramentas (página 0)
@@ -716,12 +1034,17 @@ PanelWindow {
             Txt { text: "\uf185"; color: bar.cRose; font.pixelSize: Visual.fs(26); width: 36; anchors.verticalCenter: parent.verticalCenter }
             Barra { width: 560; from: 20; to: 100; value: Number(dBri.texto) || 60
               onPressedChanged: if (!pressed) Quickshell.execDetached(["tx-ctl", "bri", String(Math.round(value))]) } }
-          Rectangle { width: 610; height: 56; radius: 18; color: bar.cCartao
+          Row { spacing: 8
+          Rectangle { width: 546; height: 56; radius: 18; color: bar.cCartao
             Txt { x: 18; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; font.pixelSize: Visual.fs(17)
               color: bar.wf.on === 1 ? bar.cFoam : bar.cMudo
               text: bar.wf.on === 1 ? "\uf1eb  " + bar.wf.s + "   " + bar.wf.r + " dBm   " + bar.wf.v + " Mb/s   " + (bar.wf.f > 5000 ? "5G" : "2.4G") : "\uf1eb  sem Wi-Fi" }
             MouseArea { anchors.fill: parent
               onClicked: { Quickshell.execDetached(["sh", "-c", "timeout -s KILL 10 am start -a android.settings.panel.action.INTERNET_CONNECTIVITY </dev/null >/dev/null 2>&1"]); bar.aberto = false } } }
+          Rectangle { width: 56; height: 56; radius: 18; color: bar.radioOn("bt") ? bar.cPine : bar.cCartao
+            Txt { anchors.centerIn: parent; text: "\uf294"; font.pixelSize: Visual.fs(22); color: bar.radioOn("bt") ? Tema.base : bar.cTexto }
+            MouseArea { anchors.fill: parent; onClicked: { bar.tocar(); bar.radio("bt") } } }
+          }
           Row { spacing: 6
             Icone { glifo: "\uf0eb"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.torch === 1 ? bar.cPine : bar.cCartao
               onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); dTog.atualizar() } }
@@ -763,7 +1086,7 @@ PanelWindow {
         Loader { id: midia; anchors.fill: parent; source: "Midia.qml"
           onLoaded: item.fonte = bar.fonte }
         Binding { target: midia.item; property: "ativo"; when: midia.item !== null
-          value: bar.aberto && bar.vista === "paginas" && paginas.currentIndex === bar.pgMidia }
+          value: bar.aberto && bar.vista === "paginas" && !bar.cartoes && paginas.currentIndex === bar.pgMidia }
         Txt { anchors.centerIn: parent; visible: midia.status !== Loader.Ready; color: bar.cMudo
           text: "\uf001  mídia indisponível" }
       }
@@ -790,6 +1113,7 @@ PanelWindow {
     }
 
     PageIndicator {
+      visible: !bar.cartoes
       count: paginas.count; currentIndex: paginas.currentIndex
       anchors.bottom: parent.bottom; anchors.bottomMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
       delegate: Rectangle { required property int index
@@ -800,30 +1124,31 @@ PanelWindow {
 
     // --- janela em foco (opera no cliente focado do mango) ---
     Vista {
+      id: jan
       nome: "janela"; ordem: 1
-      anchors.fill: parent; anchors.margins: 14
+      anchors.fill: parent; anchors.margins: 14; anchors.leftMargin: bar.mEsq; anchors.rightMargin: bar.mDir
       Column { anchors.centerIn: parent; spacing: 10
         Row { spacing: 8
           Repeater {
             model: [ { g: "\uf0db", c: "tile" }, { g: "\uf0c9", c: "scroller" },
                      { g: "\uf00a", c: "grid" }, { g: "\uf2d0", c: "monocle" } ]
-            Icone { required property var modelData; glifo: modelData.g; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
+            Icone { required property var modelData; glifo: modelData.g; largura: Math.floor((jan.width - 40) / 6); alto: 64; tamanho: 26; fundo: bar.cCartao
               onToque: Quickshell.execDetached([bar.ctl, "dispatch", "setlayout," + modelData.c]) }
           }
-          Icone { glifo: "\uf2d2"; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
+          Icone { glifo: "\uf2d2"; largura: Math.floor((jan.width - 40) / 6); alto: 64; tamanho: 26; fundo: bar.cCartao
             onToque: Quickshell.execDetached([bar.ctl, "dispatch", "togglefloating"]) }
-          Icone { glifo: "\uf065"; largura: 82; alto: 64; tamanho: 26; fundo: bar.cCartao
+          Icone { glifo: "\uf065"; largura: Math.floor((jan.width - 40) / 6); alto: 64; tamanho: 26; fundo: bar.cCartao
             onToque: Quickshell.execDetached([bar.ctl, "dispatch", "togglefullscreen"]) }
         }
         Row { spacing: 8
-          Txt { text: "\uf061  enviar para"; color: bar.cSub; width: 190; anchors.verticalCenter: parent.verticalCenter }
+          Txt { text: "\uf061  enviar para"; color: bar.cSub; width: 150; anchors.verticalCenter: parent.verticalCenter }
           Repeater {
             model: 4
-            Icone { required property int index; glifo: String(index + 1); largura: 110; alto: 64; tamanho: 26; fundo: bar.cCartao
+            Icone { required property int index; glifo: String(index + 1); largura: Math.floor((jan.width - 190) / 4); alto: 64; tamanho: 26; fundo: bar.cCartao
               onToque: Quickshell.execDetached([bar.ctl, "dispatch", "tagsilent," + (index + 1) + ",0"]) }
           }
         }
-        Icone { glifo: "\uf00d  fechar janela"; largura: 676; alto: 64; tamanho: 22; cor: bar.cLove; fundo: Qt.alpha(bar.cLove, 0.2)
+        Icone { glifo: "\uf00d  fechar janela"; largura: jan.width; alto: 64; tamanho: 22; cor: bar.cLove; fundo: Qt.alpha(bar.cLove, 0.2)
           onToque: { Quickshell.execDetached([bar.ctl, "dispatch", "killclient"]); bar.aberto = false } }
       }
     }
@@ -831,10 +1156,10 @@ PanelWindow {
     // --- notificações (sino) ---
     Vista {
       nome: "notif"; ordem: 2
-      anchors.fill: parent; anchors.margins: 14
+      anchors.fill: parent; anchors.margins: 14; anchors.leftMargin: bar.mEsq; anchors.rightMargin: bar.mDir
       property var itens: nt.item ? nt.item.lista.values.slice().reverse() : []
       Row { id: nTopo; spacing: 8
-        Txt { text: "\uf0f3  notificações"; color: bar.cRose; width: 340; anchors.verticalCenter: parent.verticalCenter }
+        Txt { text: "\uf0f3  notificações"; color: bar.cRose; width: Math.max(120, parent.parent.width - 316); anchors.verticalCenter: parent.verticalCenter }
         Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 150; alto: 52; tamanho: 24; cor: bar.pausado ? bar.cLove : bar.cTexto; fundo: bar.cCartao
           onToque: bar.alternarDnd() }
         Icone { glifo: "\uf1f8"; largura: 150; alto: 52; tamanho: 24; fundo: bar.cCartao
@@ -861,7 +1186,7 @@ PanelWindow {
     Vista {
       id: cal
       nome: "calendario"; ordem: 3
-      anchors.fill: parent; anchors.margins: 14
+      anchors.fill: parent; anchors.margins: 14; anchors.leftMargin: bar.mEsq; anchors.rightMargin: bar.mDir
       property int mes: 0
       property var ref: new Date(bar.agora.getFullYear(), bar.agora.getMonth() + mes, 1)
       property int primeiro: ref.getDay()
@@ -897,7 +1222,7 @@ PanelWindow {
     Vista {
       id: todo
       nome: "todo"; ordem: 4
-      anchors.fill: parent; anchors.margins: 14
+      anchors.fill: parent; anchors.margins: 14; anchors.leftMargin: bar.mEsq; anchors.rightMargin: bar.mDir
       property bool confirmaTudo: false      // sem nenhuma marcada, limpar pede um segundo toque
       Timer { id: rearmaTodo; interval: 3000; onTriggered: todo.confirmaTudo = false }
       function limpar() {
@@ -937,8 +1262,11 @@ PanelWindow {
     Vista {
       id: cfg
       nome: "config"; ordem: 5
-      anchors.fill: parent; anchors.margins: 14
+      anchors.fill: parent; anchors.margins: 14; anchors.leftMargin: bar.mEsq; anchors.rightMargin: bar.mDir
       property string termo: ""      // busca nos ajustes
+      readonly property real cw: width                              // largura útil (muda com as abas laterais)
+      readonly property real cw2: Math.floor((width - 12) / 2)
+      readonly property real cw4: Math.floor((width - 30) / 4)
       readonly property bool teclado: busca || (bar.vista === "config" && ["", "barra", "notif", "presets"].indexOf(sub) >= 0)
       property string sub: ""      // "" = menu | tiling | wall | sessao | tema | barra | aparencia | comp
       property string armado: ""   // botão perigoso esperando o segundo toque
@@ -1051,7 +1379,7 @@ PanelWindow {
             MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: campoAj.text = "" } } }
         Grid { visible: cfg.termo === ""; columns: 2; spacing: 12
           Repeater { model: Catalogo.paginas
-            Icone { required property var modelData; glifo: modelData.g + "  " + modelData.t; largura: 332; alto: 72; tamanho: 22; fundo: bar.cCartao
+            Icone { required property var modelData; glifo: modelData.g + "  " + modelData.t; largura: cfg.cw2; alto: 72; tamanho: 22; fundo: bar.cCartao
               onToque: { cfg.sub = modelData.sub; if (modelData.sub === "wall") Quickshell.execDetached(["tx-ctl", "wallcache"]) } } } }
         Repeater { model: Catalogo.buscar(cfg.termo); Linha { required property var modelData; d: modelData; mostraPg: true } }
         Txt { visible: cfg.termo !== "" && Catalogo.buscar(cfg.termo).length === 0; text: "nenhum ajuste encontrado"; color: bar.cMudo }
@@ -1062,7 +1390,7 @@ PanelWindow {
           Repeater {
             model: [ { t: "\uf0db  lado a lado", c: "tile" }, { t: "\uf0c9  rolagem", c: "scroller" },
                      { t: "\uf00a  grade", c: "grid" }, { t: "\uf2d0  uma janela", c: "monocle" } ]
-            Icone { required property var modelData; glifo: modelData.t; largura: 333; alto: 64; tamanho: 22; fundo: bar.cCartao
+            Icone { required property var modelData; glifo: modelData.t; largura: cfg.cw2; alto: 64; tamanho: 22; fundo: bar.cCartao
               onToque: Quickshell.execDetached([bar.ctl, "dispatch", "setlayout," + modelData.c]) }
           }
         }
@@ -1070,7 +1398,7 @@ PanelWindow {
         Row { spacing: 10
           Repeater {
             model: [0, 4, 8, 14]
-            Icone { required property int modelData; glifo: String(modelData); largura: 159; alto: 56; tamanho: 22; fundo: bar.cCartao
+            Icone { required property int modelData; glifo: String(modelData); largura: cfg.cw4; alto: 56; tamanho: 22; fundo: bar.cCartao
               onToque: bar.visual("i3_gaps", modelData) }
           }
         }
@@ -1090,7 +1418,7 @@ PanelWindow {
         Txt { text: "\uf108  paisagem"; color: bar.cSub; font.pixelSize: Visual.fs(16) }
         Tira { width: parent.width; pasta: "wallpapers-h"; destino: "h"; larg: 190; alt: 110 }
         Txt { text: "\uf04b animado (cor + formato)    \uf03e estático"; color: bar.cMudo; font.pixelSize: Visual.fs(14) }
-        Icone { glifo: "\uf074  sortear agora"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
+        Icone { glifo: "\uf074  sortear agora"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
           onToque: Quickshell.execDetached([bar.ctl, "wallnext"]) }
         Repeater { model: Catalogo.filtrar("wall"); Linha { required property var modelData; d: modelData } }
         Txt { width: parent.width; wrapMode: Text.Wrap; color: bar.cMudo; font.pixelSize: Visual.fs(14)
@@ -1151,21 +1479,21 @@ PanelWindow {
       }
       Pagina { nome: "sessao"
       Grid { columns: 2; spacing: 10
-        Icone { glifo: "\uf120  abrir Termux"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+        Icone { glifo: "\uf120  abrir Termux"; largura: cfg.cw2; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { bar.aberto = false
             Quickshell.execDetached(["sh", "-c", 'f=$(grep -lx "Name=Termux" "$PREFIX"/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop 2>/dev/null | head -1); e=$(grep -m1 "^Exec=" "$f" 2>/dev/null | cut -c6- | sed "s/ *%[a-zA-Z]//g"); if [ -n "$e" ]; then timeout --foreground -s KILL 20 sh -c "$e" </dev/null >/dev/null 2>&1; else timeout -s KILL 10 am start -n com.termux/.app.TermuxActivity </dev/null >/dev/null 2>&1; fi']) } }
-        Icone { glifo: "\uf021  reiniciar barras"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+        Icone { glifo: "\uf021  reiniciar barras"; largura: cfg.cw2; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { bar.aberto = false; Quickshell.execDetached(["pkill", "-x", "quickshell"]) } }
-        Icone { glifo: "\uf2db  GPU: AHB (Mali)"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+        Icone { glifo: "\uf2db  GPU: AHB (Mali)"; largura: cfg.cw2; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { Quickshell.execDetached([bar.ctl, "dispatch", "reload_config"]) } }
-        Icone { glifo: "\uf021  recarregar compositor"; largura: 333; alto: 72; tamanho: 22; fundo: bar.cCartao
+        Icone { glifo: "\uf021  recarregar compositor"; largura: cfg.cw2; alto: 72; tamanho: 22; fundo: bar.cCartao
           onToque: { bar.aberto = false; Quickshell.execDetached([bar.ctl, "dispatch", "reload_config"]) } }
-        Icone { glifo: cfg.armado === "tudo" ? "\uf071  toque de novo" : "\uf01e  reiniciar tudo"; largura: 333; alto: 72; tamanho: 22
+        Icone { glifo: cfg.armado === "tudo" ? "\uf071  toque de novo" : "\uf01e  reiniciar tudo"; largura: cfg.cw2; alto: 72; tamanho: 22
           cor: bar.cLove; fundo: cfg.armado === "tudo" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "tudo") { cfg.armado = ""; bar.aberto = false
               Quickshell.execDetached(["sh", "-c", 'pkill -x quickshell; sleep 1; exec tx-ctl boot </dev/null >/dev/null 2>&1'])
             } else { cfg.armado = "tudo"; rearma.restart() } } }
-        Icone { glifo: cfg.armado === "fechar" ? "\uf071  toque de novo" : "\uf00d  fechar todas as janelas"; largura: 333; alto: 72; tamanho: 20
+        Icone { glifo: cfg.armado === "fechar" ? "\uf071  toque de novo" : "\uf00d  fechar todas as janelas"; largura: cfg.cw2; alto: 72; tamanho: 20
           cor: bar.cLove; fundo: cfg.armado === "fechar" ? Qt.alpha(bar.cLove, 0.4) : Qt.alpha(bar.cLove, 0.2)
           onToque: { if (cfg.armado === "fechar") { cfg.armado = ""; bar.aberto = false
               Quickshell.execDetached(["tx-ctl", "closeall"])
@@ -1181,7 +1509,7 @@ PanelWindow {
               Icone { required property string modelData; glifo: modelData; largura: 52; alto: 48; tamanho: 24
                 fundo: Visual.menu === modelData ? bar.cPine : bar.cCartao; onToque: bar.visual("menu", modelData) } } }
           Row { spacing: 8
-            Rectangle { width: 380; height: 52; radius: 16; color: bar.cCartao
+            Rectangle { width: cfg.cw - 76 - 150 - 16; height: 52; radius: 16; color: bar.cCartao
               TextInput { id: campoGlifo; anchors.fill: parent; anchors.margins: 12; color: bar.cTexto; clip: true
                 font.family: bar.fonte; font.pixelSize: Visual.fs(22); selectByMouse: true
                 onAccepted: { var g = Array.from(text.trim())[0]; if (g) bar.visual("menu", g) } }
@@ -1195,19 +1523,31 @@ PanelWindow {
         OrdemEditor { titulo: "itens da esquerda (setas mudam a ordem, o olho liga ou desliga)"; chave: "esq_itens"; todos: bar.todosEsq }
         OrdemEditor { titulo: "itens da direita"; chave: "dir_itens"; todos: bar.todosDir }
       }
+      Pagina { nome: "painel"
+        Repeater { model: Catalogo.filtrar("painel"); Linha { required property var modelData; d: modelData } }
+        OrdemEditor { titulo: "abas da barra lateral (Início e Ajustes ficam sempre; setas mudam a ordem, o olho liga ou desliga)"; chave: "p_abas"; todos: bar.todosAbas; nomes: bar.nomesAbas }
+        OrdemEditor { titulo: "botões do Início"; chave: "p_toggles"; todos: bar.todosTog; nomes: bar.nomesTog }
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: bar.cMudo; font.pixelSize: Visual.fs(14)
+          text: "Com root, Wi-Fi, Bluetooth, dados e modo avião ligam e desligam direto; sem root o botão abre o painel do Android. Também dá para abrir uma aba pelo terminal: quickshell ipc -c tx call panel aba rede" }
+      }
+      Pagina { nome: "toque"
+        Repeater { model: Catalogo.filtrar("toque"); Linha { required property var modelData; d: modelData } }
+        Icone { glifo: "\uf0e7  testar vibração"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
+          onToque: Quickshell.execDetached([bar.ctl, "vibrar", String(Visual.vibra_ms)]) }
+      }
       Pagina { nome: "aparencia"
         Repeater { model: Catalogo.filtrar("aparencia"); Linha { required property var modelData; d: modelData } }
       }
       Pagina { nome: "anim"
         Repeater { model: Catalogo.filtrar("anim"); Linha { required property var modelData; d: modelData } }
-        Icone { glifo: "\uf0e2  restaurar animações"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
+        Icone { glifo: "\uf0e2  restaurar animações"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
           onToque: { Quickshell.execDetached(["tx-visual", "reset", "c_", "curva"]); recVis.restart() } }
       }
       Pagina { nome: "comp"
         Txt { text: "Efeitos do compositor (mango, GPU). Mudanças aplicam na hora; se travar, a tela continua e você pode reabrir."
           color: bar.cMudo; font.pixelSize: Visual.fs(14); width: parent.width; wrapMode: Text.Wrap }
         Repeater { model: Catalogo.filtrar("comp"); Linha { required property var modelData; d: modelData } }
-        Icone { glifo: "\uf0e2  restaurar padrões"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
+        Icone { glifo: "\uf0e2  restaurar padrões"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
           onToque: { Quickshell.execDetached(["tx-visual", "reset", "c_", "i3_"]); recVis.restart() } }
       }
       Pagina { nome: "gestos"
@@ -1226,7 +1566,7 @@ PanelWindow {
               onEditingFinished: bar.visual("notif_urg", text.trim() === "" ? "-" : text.trim())
               onActiveFocusChanged: Quickshell.execDetached(["tx-ctl", activeFocus ? "kbdshow" : "kbdhide"]) }
             Txt { visible: campoUrg.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter; text: "ex.: whatsapp, telegram"; color: bar.cMudo; font.pixelSize: Visual.fs(15) } } }
-        Icone { glifo: "\uf0f3  enviar notificação de teste"; largura: 676; alto: 56; tamanho: 20; fundo: bar.cCartao
+        Icone { glifo: "\uf0f3  enviar notificação de teste"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
           onToque: Quickshell.execDetached(["notify-send", "-a", "tx-home", "Teste", "Cartão de notificação"]) }
       }
       Pagina { nome: "presets"

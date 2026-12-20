@@ -31,7 +31,7 @@ Item {
 
   Column {
     id: cartoes
-    width: 460; spacing: 8
+    width: Visual.notif_larg; spacing: 8
     Repeater {
       model: srv.trackedNotifications
       delegate: Rectangle {
@@ -42,7 +42,7 @@ Item {
         // só os N mais recentes (Visual.notif_max), até expirarem
         visible: novo && raiz.mostrar && (!raiz.silencio || raiz.urgente(modelData)) && index >= srv.trackedNotifications.values.length - Visual.notif_max
         width: cartoes.width; height: visible ? col.height + 24 : 0
-        radius: 18; color: Tema.mantle; border.width: 2
+        radius: Visual.notif_raio; color: Qt.rgba(Tema.mantle.r, Tema.mantle.g, Tema.mantle.b, Visual.notif_opac / 100); border.width: 2
         border.color: raiz.urgente(modelData) ? Tema.love : Tema.overlay
         Timer {
           running: !raiz.urgente(c.modelData)

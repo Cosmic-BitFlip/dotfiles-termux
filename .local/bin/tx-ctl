@@ -91,6 +91,45 @@ wifi(){
   echo "{\"on\":$on,\"s\":\"$s\",\"r\":${r:-0},\"v\":${v:-0},\"f\":${f:-0}}"
 }
 
+radios(){  # estado dos rádios em JSON (1 ligado, 0 desligado, -1 sem como ler): wifi, bt, aviao, dados e root
+  local o w b a d
+  if o=$(tx-su 'for k in wifi_on bluetooth_on airplane_mode_on mobile_data; do settings get global $k; done' 2>/dev/null); then
+    { read -r w; read -r b; read -r a; read -r d; } <<<"$o"
+    case $w in 1) w=1;; 0|2) w=0;; *) w=-1;; esac
+    case $b in 1) b=1;; 0) b=0;; *) b=-1;; esac
+    case $a in 1) a=1;; 0) a=0;; *) a=-1;; esac
+    case $d in 1) d=1;; 0) d=0;; *) d=-1;; esac
+    echo "{\"wifi\":$w,\"bt\":$b,\"aviao\":$a,\"dados\":$d,\"root\":1}"
+  else
+    echo '{"wifi":-1,"bt":-1,"aviao":-1,"dados":-1,"root":0}'
+  fi
+}
+radio(){  # radio <wifi|bt|aviao|dados> [on|off|toggle]: com root liga/desliga direto; sem root abre o painel do Android
+  local k=${1:-} a=${2:-toggle} key want c cur
+  case $k in
+    wifi) key=wifi_on;; bt) key=bluetooth_on;; aviao) key=airplane_mode_on;; dados) key=mobile_data;;
+    *) echo "uso: tx-ctl radio wifi|bt|aviao|dados [on|off|toggle]" >&2; return 1;;
+  esac
+  if tx-su --ok; then
+    cur=$(tx-su "settings get global $key" 2>/dev/null)
+    case $a in on) want=1;; off) want=0;; *) [ "$cur" = 1 ] && want=0 || want=1;; esac
+    [ "$want" = 1 ] && c=enable || c=disable
+    case $k in
+      wifi) tx-su "svc wifi $c";;
+      bt) tx-su "svc bluetooth $c";;
+      dados) tx-su "svc data $c";;
+      aviao) tx-su "cmd connectivity airplane-mode $c" || tx-su "settings put global airplane_mode_on $want; am broadcast -a android.intent.action.AIRPLANE_MODE";;
+    esac >/dev/null 2>&1
+  else
+    case $k in
+      bt) c=android.settings.BLUETOOTH_SETTINGS;;
+      aviao) c=android.settings.AIRPLANE_MODE_SETTINGS;;
+      *) c=android.settings.panel.action.INTERNET_CONNECTIVITY;;
+    esac
+    timeout -s KILL 10 am start -a "$c" </dev/null >/dev/null 2>&1
+  fi
+}
+
 # ---- ações ----
 VA="${PREFIX:-/data/data/com.termux/files/usr}/var/android/audio/music"
 volmax(){ local m; m=$(cat "$VA/max_volume" 2>/dev/null); echo "${m:-15}"; }
@@ -673,6 +712,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|vol|bri|vibrar|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|gacao|wallanim|wallposter|wallnext|wallanimado|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
+  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|radios|radio|vol|bri|vibrar|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|gacao|wallanim|wallposter|wallnext|wallanimado|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac
