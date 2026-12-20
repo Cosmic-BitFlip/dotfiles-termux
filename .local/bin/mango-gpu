@@ -4,6 +4,7 @@
 # $TMPDIR/txwl.sock). Prefira "tx-wayland", que espera o host antes de iniciar.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
 export WLR_BACKENDS=txwl MANGO_TERMUX_RENDERER=ahb WLR_LIBINPUT_NO_DEVICES=1
+export WLR_SCENE_DISABLE_DIRECT_SCANOUT=1   # tela cheia: sem scanout direto, o frame do cliente nao chega ao backend txwl (tela congela)
 export XDG_SESSION_TYPE=wayland
 export XCURSOR_THEME=tx-cursor XCURSOR_SIZE=24 XCURSOR_PATH="$HOME/.local/share/icons:$PREFIX/share/icons"
 unset LD_LIBRARY_PATH LD_PRELOAD DISPLAY
