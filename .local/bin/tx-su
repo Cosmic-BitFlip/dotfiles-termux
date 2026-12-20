@@ -1,0 +1,60 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# tx-su: roda um comando como root, se houver root; sem root sai com 77, sem barulho.
+#   tx-su COMANDO...     executa como root (os argumentos viram uma string só para o sh do root)
+#   tx-su --ok           sai 0 se há root (a resposta vale 30 s)
+#   tx-su --test [--vibra]   relatório só de leitura; --vibra faz o aparelho vibrar 80 ms
+# Quem chama deve ter um plano B (Termux:API): o root vem de um exploit temporário
+# + KernelSU e pode não existir logo depois do boot.
+# Para desligar o root em tudo (comparar velocidade, depurar):  touch ~/.config/tx/noroot
+# Códigos de saída: 0 ok, 77 sem root, 124 o su não respondeu a tempo.
+C="${XDG_CACHE_HOME:-$HOME/.cache}/tx"; mkdir -p "$C" 2>/dev/null
+ESTADO="$C/root"      # "<epoch> <0|1>": última resposta do su
+TTL=30                # segundos que a resposta do --ok vale
+LIM=5                 # limite de uma chamada ao su (o KernelSU pode ficar esperando um pedido)
+
+[ -e "$HOME/.config/tx/noroot" ] && exit 77
+
+agora(){ date +%s; }
+
+sonda(){  # pergunta ao su de verdade e guarda a resposta
+  if [ "$(timeout -s KILL 4 su -c 'id -u' </dev/null 2>/dev/null)" = 0 ]; then r=1; else r=0; fi
+  echo "$(agora) $r" > "$ESTADO" 2>/dev/null
+  [ "$r" = 1 ]
+}
+
+ok(){
+  t=0; r=0; [ -f "$ESTADO" ] && read -r t r < "$ESTADO"
+  case $t in ''|*[!0-9]*) t=0;; esac
+  if [ $(( $(agora) - t )) -lt "$TTL" ]; then [ "$r" = 1 ]; return; fi
+  sonda
+}
+
+root(){   # roda como root com limite de tempo; se o su travar, esquece o estado guardado
+  timeout -s KILL "$LIM" su -c "$*" </dev/null
+  c=$?
+  case $c in 124|137) rm -f "$ESTADO"; return 124;; esac
+  return $c
+}
+
+teste(){
+  echo "tx-su --test (só leitura)"
+  if ok; then echo "root: sim ($(timeout -s KILL 4 su -c 'id -Z' </dev/null 2>/dev/null))"
+  else echo "root: NAO. O exploit/KernelSU ainda não subiu? Os comandos usam o plano B (Termux:API)."; return; fi
+  echo "SELinux: $(root getenforce)"
+  b=/sys/class/power_supply/battery
+  echo "bateria: $(root "cat $b/capacity $b/status" | tr '\n' ' ')"
+  l=/sys/class/leds/lcd-backlight
+  echo "brilho sysfs (atual máx): $(root "cat $l/brightness $l/max_brightness" | tr '\n' ' ')"
+  echo "brilho android: $(root 'settings get system screen_brightness') (modo auto: $(root 'settings get system screen_brightness_mode'), 0 = manual)"
+  echo "phantom killer: $(root 'settings get global settings_enable_monitor_phantom_procs') (false = desligado)"
+  echo "doze: $(root 'dumpsys deviceidle whitelist' | grep -c com.termux) entrada(s) do com.termux na lista"
+  if [ "${1:-}" = --vibra ]; then echo "vibrando 80 ms..."; tx-ctl vibrar 80; fi
+}
+
+case ${1:-} in
+  --ok) ok; exit $?;;
+  --test) shift; teste "$@"; exit 0;;
+  ""|-h|--help) sed -n '2,9p' "$0"; exit 2;;
+esac
+ok || exit 77
+root "$@"
