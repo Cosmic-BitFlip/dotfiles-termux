@@ -6,7 +6,8 @@
 export PATH="$HOME/.local/bin:$PATH"
 [ -n "${WAYLAND_DISPLAY:-}" ] || export MOZ_USE_XINPUT2=1  # so X11
 C="${XDG_CACHE_HOME:-$HOME/.cache}/tx"; mkdir -p "$C"
-TX_CITY=""                    # cidade do clima (vazio = pelo IP)
+TX_CITY=""                    # cidade do clima, só se não houver ~/.config/tx/cidade (Configurações > Clima). Não coloque a sua aqui: o repositório é público
+CIDADE_ARQ="$HOME/.config/tx/cidade"   # fica só no aparelho: nome da cidade, "gps" ou vazio (pelo IP)
 TOUCH_DIRECT=3; TOUCH_PAD=1   # valores do touchMode no termux-x11-preference
 RUNDIR="${XDG_RUNTIME_DIR:-${TMPDIR:-$PREFIX/tmp}}"
 
@@ -73,8 +74,28 @@ sys(){
   d=$(df -kP "$HOME" | awk 'NR==2{printf "%.1f / %.1f GB|%d",$3/1048576,$2/1048576,$3*100/$2}')
   echo "{\"ram\":\"${r%|*}\",\"ramp\":${r#*|},\"disk\":\"${d%|*}\",\"diskp\":${d#*|}}"
 }
+cidade_q(){  # o que vai na URL do wttr: cidade (já codificada), lat,lon (modo gps) ou vazio (pelo IP)
+  local c j la lo; c=$(head -n1 "$CIDADE_ARQ" 2>/dev/null | tr -d '\r'); [ -n "$c" ] || c=$TX_CITY
+  case $c in
+    gps)
+      j=$(timeout -s KILL 25 termux-location -p network -r once </dev/null 2>/dev/null | tr -d '\n ')
+      la=$(echo "$j" | jget latitude); lo=$(echo "$j" | jget longitude)
+      if [ -n "$la" ] && [ -n "$lo" ]; then echo "$la,$lo" > "$C/gps"; echo "$la,$lo"; else cat "$C/gps" 2>/dev/null; fi ;;
+    "") ;;
+    *) if command -v jq >/dev/null 2>&1; then jq -rn --arg c "$c" '$c|@uri'; else printf %s "$c" | sed 's/ /+/g'; fi ;;
+  esac
+}
+cidade(){  # cidade [nome|gps|ip]: sem argumento mostra a salva; "ip" volta a descobrir pelo IP
+  local a="$*"
+  case $a in
+    "") head -n1 "$CIDADE_ARQ" 2>/dev/null; return 0;;
+    ip|auto|limpar) rm -f "$CIDADE_ARQ";;
+    *) mkdir -p "${CIDADE_ARQ%/*}"; printf '%s\n' "$a" | tr -d '\r\n' | cut -c1-60 > "$CIDADE_ARQ.t" && echo >> "$CIDADE_ARQ.t" && mv "$CIDADE_ARQ.t" "$CIDADE_ARQ";;
+  esac
+  rm -f "$C/wth"      # esquece o clima da cidade antiga
+}
 weather(){
-  w=$(curl -sf --max-time 8 "https://wttr.in/${TX_CITY}?lang=pt&format=%t|%C|%f|%w|%h|%l" 2>/dev/null)
+  w=$(curl -sf --max-time 8 "https://wttr.in/$(cidade_q)?lang=pt&format=%t|%C|%f|%w|%h|%l" 2>/dev/null)
   case $w in *\|*\|*) echo "$w" > "$C/wth";; *) w=$(cat "$C/wth" 2>/dev/null);; esac
   IFS='|' read -r t c f wd h l <<<"$w"
   echo "{\"t\":\"${t:-?}\",\"c\":\"${c:-sem dados}\",\"f\":\"${f:-?}\",\"w\":\"${wd:-?}\",\"h\":\"${h:-?}\",\"l\":\"${l}\"}"
@@ -712,6 +733,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|radios|radio|vol|bri|vibrar|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|gacao|wallanim|wallposter|wallnext|wallanimado|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
+  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|radios|radio|cidade|vol|bri|vibrar|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|gacao|wallanim|wallposter|wallnext|wallanimado|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

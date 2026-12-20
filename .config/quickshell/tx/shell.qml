@@ -62,6 +62,7 @@ PanelWindow {
   readonly property var togAtivos: lerOrdem(Visual.p_toggles, todosTog).filter(function (x) { return x.on }).map(function (x) { return x.k })
   readonly property int nNotif: nt.item ? nt.item.lista.values.length : 0
   property bool redeNaBarra: false
+  property string cidadeSalva: ""        // ~/.config/tx/cidade: nome da cidade, "gps" ou vazio (pelo IP)
   property var    rd: dado(dRad.texto)   // rádios: { wifi, bt, aviao, dados, root }
   property var    agora: new Date()
   property var    wth: dado(dClima.texto)
@@ -158,6 +159,13 @@ PanelWindow {
     var n = Visual.p_colunas, g = Visual.p_gap, k = Math.max(1, Math.min(span, n))
     var c = (larguraUtil - (n - 1) * g) / n
     return Math.floor(c * k + (k - 1) * g)
+  }
+  function definirCidade(c) {
+    c = String(c).replace(/[\r\n]+/g, " ").trim()
+    if (c === "") c = "ip"
+    Quickshell.execDetached([ctl, "cidade", c])
+    cidadeSalva = c === "ip" ? "" : c
+    atrasoClima.restart()
   }
   function meia() { return Math.max(1, Math.floor(Visual.p_colunas / 2)) }
   function tocar() { if (Visual.vibra === 1) Quickshell.execDetached([ctl, "vibrar", String(Visual.vibra_ms)]) }
@@ -593,6 +601,9 @@ PanelWindow {
   Dados { id: dGpu;   comando: ["tx-gpu", "show"];    cada: 600000; ativo: bar.aberto && cfg.sub === "sessao" }
   Dados { id: dWifi;  comando: ["tx-ctl", "wifi"];    cada: 15000; ativo: bar.aberto }
   Dados { id: dRad;   comando: [bar.ctl, "radios"];   cada: bar.aberto ? 4000 : 30000; ativo: bar.aberto || bar.redeNaBarra }
+  Dados { id: dCidade; comando: [bar.ctl, "cidade"]; cada: 3600000; ativo: bar.aberto && bar.vista === "config" && cfg.sub === "clima"
+    onRecebeu: function (t) { bar.cidadeSalva = t.trim() } }
+  Timer { id: atrasoClima; interval: 1500; onTriggered: dClima.atualizar() }
   Timer { id: atrasoRad; interval: 900; onTriggered: dRad.atualizar() }
   Timer { id: atrasoTog; interval: 700; onTriggered: dTog.atualizar() }
 
@@ -1015,7 +1026,8 @@ PanelWindow {
               text: "\uf0c2  " + (bar.wth.t || "?").replace("+", "") + "   " + (bar.wth.c || "") }
             Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; font.pixelSize: Visual.fs(15); color: bar.cSub
               text: "sensação " + (bar.wth.f || "?") + "   vento " + (bar.wth.w || "?") + "   umidade " + (bar.wth.h || "?") }
-            Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; font.pixelSize: Visual.fs(14); color: bar.cMudo; text: bar.wth.l || "" } } } }
+            Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; font.pixelSize: Visual.fs(14); color: bar.cMudo; text: "\uf124  " + (bar.wth.l || "definir o local") + "  (toque para mudar)"
+              MouseArea { anchors.fill: parent; anchors.margins: -10; onClicked: { bar.vista = "config"; cfg.sub = "clima" } } } } } }
     }
 
     SwipeView {
@@ -1267,7 +1279,7 @@ PanelWindow {
       readonly property real cw: width                              // largura útil (muda com as abas laterais)
       readonly property real cw2: Math.floor((width - 12) / 2)
       readonly property real cw4: Math.floor((width - 30) / 4)
-      readonly property bool teclado: busca || (bar.vista === "config" && ["", "barra", "notif", "presets"].indexOf(sub) >= 0)
+      readonly property bool teclado: busca || (bar.vista === "config" && ["", "barra", "notif", "presets", "clima"].indexOf(sub) >= 0)
       property string sub: ""      // "" = menu | tiling | wall | sessao | tema | barra | aparencia | comp
       property string armado: ""   // botão perigoso esperando o segundo toque
       property bool   busca: false // painel de busca do wallhaven
@@ -1522,6 +1534,25 @@ PanelWindow {
         }
         OrdemEditor { titulo: "itens da esquerda (setas mudam a ordem, o olho liga ou desliga)"; chave: "esq_itens"; todos: bar.todosEsq }
         OrdemEditor { titulo: "itens da direita"; chave: "dir_itens"; todos: bar.todosDir }
+      }
+      Pagina { nome: "clima"
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: bar.cSub; font.pixelSize: Visual.fs(16)
+          text: "Agora: " + (bar.wth.l || "descobrindo...") }
+        Rectangle { width: parent.width; height: 52; radius: 16; color: bar.cCartao
+          TextInput { id: campoCidade; anchors.fill: parent; anchors.margins: 12; anchors.rightMargin: 56; color: bar.cTexto; clip: true; maximumLength: 60
+            font.family: bar.fonte; font.pixelSize: Visual.fs(18); selectByMouse: true
+            text: bar.cidadeSalva === "gps" ? "" : bar.cidadeSalva
+            onAccepted: bar.definirCidade(text)
+            onActiveFocusChanged: Quickshell.execDetached(["tx-ctl", activeFocus ? "kbdshow" : "kbdhide"]) }
+          Txt { visible: campoCidade.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter; text: "cidade (ex.: Curitiba ou Paris, FR)"; color: bar.cMudo; font.pixelSize: Visual.fs(15) }
+          Txt { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: "\uf00c"; color: bar.cRose
+            MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: bar.definirCidade(campoCidade.text) } } }
+        Icone { glifo: "\uf124  usar o GPS (acompanha onde você está)"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cidadeSalva === "gps" ? bar.cPine : bar.cCartao
+          onToque: bar.definirCidade("gps") }
+        Icone { glifo: "\uf0ac  descobrir pelo IP"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cidadeSalva === "" ? bar.cPine : bar.cCartao
+          onToque: bar.definirCidade("ip") }
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: bar.cMudo; font.pixelSize: Visual.fs(14)
+          text: "A cidade fica só neste aparelho (~/.config/tx/cidade), nunca no repositório. O GPS usa o Termux:API (permissão de localização) e manda só as coordenadas ao wttr.in. Pelo IP, no 4G, o local costuma sair errado." }
       }
       Pagina { nome: "painel"
         Repeater { model: Catalogo.filtrar("painel"); Linha { required property var modelData; d: modelData } }

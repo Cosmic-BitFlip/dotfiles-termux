@@ -28,6 +28,7 @@ Singleton {
     { sub: "comp", g: "\uf2d2", t: "Compositor", tags: "bordas gaps espaco sombra cantos arredondados" },
     { sub: "gestos", g: "\uf256", t: "Gestos", tags: "deslizar tres dedos swipe" },
     { sub: "toque", g: "\uf25a", t: "Toque e texto", tags: "vibrar haptico feedback negrito fonte letra" },
+    { sub: "clima", g: "\uf0c2", t: "Clima e local", tags: "cidade localizacao gps wttr previsao tempo" },
     { sub: "notif", g: "\uf0f3", t: "Notificações", tags: "avisos cartoes nao perturbe" },
     { sub: "presets", g: "\uf0c7", t: "Presets", tags: "salvar perfis conjuntos aparencia" }
   ]

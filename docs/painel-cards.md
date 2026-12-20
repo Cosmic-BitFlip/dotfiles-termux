@@ -21,3 +21,8 @@ Com root usa `svc` / `cmd connectivity` via `tx-su`; sem root abre o painel do A
 Painel: layout, lado e aparência das abas, aba ao abrir, cards por linha, altura, espaço, opacidade, cantos e borda dos cards,
 ordem/visibilidade das abas e dos botões do Início. Toque e texto: vibração ao tocar (usa `tx-ctl vibrar`), negrito.
 Barra: data junto do relógio e item "Wi-Fi e Bluetooth" (vem desligado). Notificações: largura, cantos e opacidade dos cartões.
+
+## Cidade do clima
+
+Fica em `~/.config/tx/cidade` (só no aparelho, fora do repositório). Configurações > Clima e local: campo de texto, botão do GPS
+(Termux:API) e "descobrir pelo IP". Pelo terminal: `tx-ctl cidade Curitiba` | `tx-ctl cidade gps` | `tx-ctl cidade ip` | `tx-ctl cidade` (mostra).
