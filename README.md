@@ -45,6 +45,11 @@ tema/efeitos. Nada existente é perdido: o que já existir vai para
   DejaVu Sans Bold 22 pt — o mesmo tamanho do svkbd, com as dicas `1..0`,
   `@#$_&-+()`, etc. no canto de cada tecla). O ícone abre/fecha na hora (o
   processo fica vivo escondido) e a busca do Wallhaven abre o teclado sozinha.
+  **Modo automático** (padrão): o wvkbd sobe escondido com `--auto` e aparece
+  sozinho ao focar um campo de texto (precisa de app com text-input-v3, como
+  foot e Firefox/GTK; o mango já expõe input-method-v2). Desligar:
+  `tx-ctl kbdauto off` (ou `touch ~/.config/tx/kbd-noauto`). O botão da barra
+  continua funcionando como override manual.
   O tamanho acompanha a tela (~1/3), as cores vêm do tema e o teclado fica
   sobreposto (não empurra o wallpaper/janelas para cima).
 - **Papel de parede**: Ajustes › Wallpaper mostra as pastas
@@ -94,6 +99,7 @@ tx-ctl kbd            # abre/fecha o teclado
 tx-ctl kbdshow        # só mostra (usado ao abrir a busca)
 tx-ctl kbdhide        # só esconde (sem matar o processo)
 tx-ctl kbdreload      # recria o teclado (rotação/tema)
+tx-ctl kbdauto [on|off]  # mostrar/esconder automático pelo foco (wvkbd --auto)
 tx-firefox            # aplica os ajustes de toque nos perfis do Firefox
 tx-tema gen           # regenera tema, cores do mango, foot e teclado
 tx-visual apply       # reaplica efeitos/cores do compositor

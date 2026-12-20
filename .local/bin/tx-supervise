@@ -135,7 +135,8 @@ while :; do
       if [ -e "$C/kbd.started" ] && ! alive wvkbd-mobintl && due kbd; then
         crash kbd "processo sumiu"
         was=0; [ -f "$C/kbd" ] && was=1
-        bg sh -c 'tx-ctl kbd_start; if [ "$1" = 0 ]; then sleep 1; tx-ctl kbdhide; fi' _ "$was"
+        # sobe ja escondido (sem sleep+USR1: sinal antes do wvkbd bloquear os sinais o mataria)
+        if [ "$was" = 1 ]; then bg tx-ctl kbd_start; else bg tx-ctl kbd_start hidden; fi
       fi
       if ! alive pulseaudio; then
         if due pulse; then

@@ -29,6 +29,10 @@ run(){
   ok "quickshell responde (ipc)" 'timeout 4 quickshell ipc -c tx show'
   ok "quickshell sem erro de QML" '! grep -iE "failed to load|is not a type|ReferenceError|SyntaxError" "$H/qs.log"'
   if [ -e "$C/kbd.started" ]; then ok "teclado (wvkbd) rodando" 'pgrep -x wvkbd-mobintl'; else echo "OK    teclado (wvkbd): sob demanda, ainda nao aberto"; fi
+  if pgrep -x wvkbd-mobintl >/dev/null 2>&1; then
+    if tr '\0' ' ' < /proc/$(pgrep -x wvkbd-mobintl | head -1)/cmdline | grep -q -- '--auto'; then echo "OK    teclado: modo auto (mostra/esconde pelo foco)"
+    else echo "OK    teclado: modo manual (tx-ctl kbdauto on para o automatico)"; fi
+  fi
   ok "orientwatch rodando" 'pgrep -f "tx-ctl orientwatch"'
   ok "gesturewatch rodando" 'pgrep -f "tx-ctl gesturewatch"'
   ok "watcher de clipboard rodando" 'pgrep -f "wl-paste.*tx-clip"'
