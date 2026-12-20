@@ -28,6 +28,7 @@ Singleton {
     { sub: "comp", g: "\uf2d2", t: "Compositor", tags: "bordas gaps espaco sombra cantos arredondados" },
     { sub: "gestos", g: "\uf256", t: "Gestos", tags: "deslizar tres dedos swipe" },
     { sub: "toque", g: "\uf25a", t: "Toque e texto", tags: "vibrar haptico feedback negrito fonte letra" },
+    { sub: "teclado", g: "\uf11c", t: "Teclado", tags: "wvkbd digitar teclas som clique vibrar vibracao haptico feedback automatico altura tamanho fonte opacidade sobrepor" },
     { sub: "clima", g: "\uf0c2", t: "Clima e local", tags: "cidade localizacao gps wttr previsao tempo" },
     { sub: "notif", g: "\uf0f3", t: "Notificações", tags: "avisos cartoes nao perturbe" },
     { sub: "presets", g: "\uf0c7", t: "Presets", tags: "salvar perfis conjuntos aparencia" }
@@ -123,6 +124,17 @@ Singleton {
     o("toque", "vibrar ao tocar nos botões", "vibra", sn, "haptico feedback"),
     s("toque", "duração da vibração", "vibra_ms", 10, 80, 5, " ms", "haptico"),
     o("toque", "texto em negrito", "negrito", sn, "fonte letra peso"),
+    // ---- teclado (wvkbd) ----
+    o("teclado", "mostrar e esconder sozinho ao focar um campo de texto", "kb_auto", sn, "automatico auto foco input method"),
+    o("teclado", "quando aparece", "kb_overlay", [{ t: "empurra as janelas", v: 0 }, { t: "sobrepõe as janelas", v: 1 }], "exclusivo zona sobrepor"),
+    s("teclado", "altura (% da tela)", "kb_altura", 28, 46, 2, "%", "tamanho"),
+    s("teclado", "tamanho das letras", "kb_fonte", 16, 30, 1, " pt", "fonte"),
+    s("teclado", "opacidade do fundo", "kb_opac", 40, 100, 5, "%", "transparencia vidro"),
+    o("teclado", "vibrar ao digitar", "kb_vibra", sn, "haptico feedback"),
+    s("teclado", "duração da vibração", "kb_vibra_ms", 3, 40, 1, " ms", "haptico"),
+    o("teclado", "som de clique ao digitar", "kb_som", sn, "audio barulho clique"),
+    o("teclado", "tipo do som", "kb_som_tipo", [{ t: "estalo", v: "click" }, { t: "macio", v: "soft" }, { t: "grave", v: "thock" }], "clique mecanico"),
+    s("teclado", "volume do clique", "kb_vol", 10, 100, 5, "%", "som audio"),
     // ---- notificações (extras) ----
     s("notif", "largura dos cartões", "notif_larg", 300, 640, 20, " px", "tamanho"),
     s("notif", "cantos dos cartões", "notif_raio", 0, 32, 2, " px", "arredondado raio"),

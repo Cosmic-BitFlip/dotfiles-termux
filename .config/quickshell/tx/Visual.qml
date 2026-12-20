@@ -99,6 +99,17 @@ Singleton {
   // toque e texto
   property int vibra: 0                  // vibrar ao tocar nos botões
   property int vibra_ms: 25
+  // teclado virtual (wvkbd): ver Configurações > Teclado. som e vibração são feitos pelo tx-kbdfeel
+  property int kb_auto: 1                // aparece sozinho ao focar um campo de texto
+  property int kb_overlay: 0             // 1 = sobrepõe as janelas em vez de empurrá-las
+  property int kb_altura: 36             // % do lado maior da tela
+  property int kb_fonte: 22              // pt
+  property int kb_opac: 100              // %
+  property int kb_vibra: 1               // vibrar ao digitar
+  property int kb_vibra_ms: 12
+  property int kb_som: 0                 // clique sonoro ao digitar
+  property string kb_som_tipo: "click"   // click | soft | thock
+  property int kb_vol: 60
   property int negrito: 0                // texto em negrito
   property string relogio_data: "nenhuma" // data junto do relógio da barra: nenhuma | curta | longa
   // cartões de notificação
@@ -108,7 +119,7 @@ Singleton {
 
   property var padroes: ({})             // cópia dos valores acima, para o botão de restaurar
   property bool reiniciaSeMudar: false
-  readonly property var chaves: ["pos", "alt", "ico", "cutout", "margem", "forma", "borda", "menu", "ws", "wsn", "wscor", "relogio", "clima", "bat", "esq_itens", "dir_itens", "accent", "opac", "opac_painel", "opac_apps", "term_opac", "praio", "fonte_pct", "trans", "blur", "blur_cam", "blur_rad", "blur_pass", "blur_eco", "anim", "curva", "transp", "c_anim", "c_open", "c_odir", "c_close", "c_cdir", "c_dopen", "c_dclose", "c_dtag", "c_dmove", "c_move", "c_raio", "c_sombra", "c_fade", "c_inativa", "c_dim", "i3_borda", "i3_gaps", "i3_ext", "g_up", "g_down", "g_left", "g_right", "notif_pos", "notif_seg", "notif_max", "notif_urg", "dnd", "wp_trans", "wp_dur", "wpanim", "wp_pausa", "wp_auto", "painel", "p_lado", "p_rotulos", "p_colunas", "p_altura", "p_gap", "p_cartao_opac", "p_cartao_raio", "p_cartao_borda", "p_aba_ini", "p_abas", "p_toggles", "vibra", "vibra_ms", "negrito", "relogio_data", "notif_larg", "notif_raio", "notif_opac"]
+  readonly property var chaves: ["pos", "alt", "ico", "cutout", "margem", "forma", "borda", "menu", "ws", "wsn", "wscor", "relogio", "clima", "bat", "esq_itens", "dir_itens", "accent", "opac", "opac_painel", "opac_apps", "term_opac", "praio", "fonte_pct", "trans", "blur", "blur_cam", "blur_rad", "blur_pass", "blur_eco", "anim", "curva", "transp", "c_anim", "c_open", "c_odir", "c_close", "c_cdir", "c_dopen", "c_dclose", "c_dtag", "c_dmove", "c_move", "c_raio", "c_sombra", "c_fade", "c_inativa", "c_dim", "i3_borda", "i3_gaps", "i3_ext", "g_up", "g_down", "g_left", "g_right", "notif_pos", "notif_seg", "notif_max", "notif_urg", "dnd", "wp_trans", "wp_dur", "wpanim", "wp_pausa", "wp_auto", "painel", "p_lado", "p_rotulos", "p_colunas", "p_altura", "p_gap", "p_cartao_opac", "p_cartao_raio", "p_cartao_borda", "p_aba_ini", "p_abas", "p_toggles", "vibra", "vibra_ms", "kb_auto", "kb_overlay", "kb_altura", "kb_fonte", "kb_opac", "kb_vibra", "kb_vibra_ms", "kb_som", "kb_som_tipo", "kb_vol", "negrito", "relogio_data", "notif_larg", "notif_raio", "notif_opac"]
   Component.onCompleted: {
     var p = {}
     chaves.forEach(function (k) { p[k] = v[k] })

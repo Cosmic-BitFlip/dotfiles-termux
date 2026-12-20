@@ -12,7 +12,9 @@ P="$HOME/.config/picom/picom.conf"; MV="$C/mango-visual.conf"; mkdir -p "$C"
 DEF=(c_anim=1 c_open=slide-in c_odir=up c_close=slide-out c_cdir=down c_dopen=260 c_dclose=260 c_move=1 c_dtag=300 c_dmove=300
      c_raio=0 c_sombra=0 c_fade=1 c_inativa=100 c_dim=0 i3_borda=3 i3_gaps=5 i3_ext=8 term_opac=88
      blur=0 blur_cam=0 blur_rad=6 blur_pass=2 blur_eco=1 curva=padrao
-     g_up=overview g_down=fechar g_left=mover_prox g_right=mover_ant wpanim=1)
+     g_up=overview g_down=fechar g_left=mover_prox g_right=mover_ant wpanim=1
+     kb_auto=1 kb_vibra=1 kb_vibra_ms=12 kb_som=0 kb_som_tipo=click kb_vol=60
+     kb_altura=36 kb_fonte=22 kb_opac=100 kb_overlay=0)
 
 raw(){ sed -n "s/^$1=//p" "$F" 2>/dev/null | tail -1; }
 d(){ local v e; v=$(raw "$1"); [ -n "$v" ] && { echo "$v"; return; }
@@ -152,6 +154,8 @@ case $1 in
     old=$(raw "$k"); put "$k" "$v"
     case $k in
       term_opac) "$HOME/.local/bin/tx-tema" gen >/dev/null 2>&1 ;;
+      # teclado: o que muda o aspecto/modo recria o wvkbd; som e vibracao o tx-kbdfeel le ao vivo
+      kb_auto|kb_altura|kb_fonte|kb_opac|kb_overlay) ( "$HOME/.local/bin/tx-ctl" kbdreload >/dev/null 2>&1 & ) ;;
       c_*|i3_*|blur|blur_*|curva)
         if wayland; then mango_gen; mango_vivo
         else
@@ -185,6 +189,7 @@ case $1 in
   reset) shift; [ $# -gt 0 ] || exit 1
     for p in "$@"; do for e in "${DEF[@]}"; do case ${e%%=*} in $p*) put "${e%%=*}" "${e#*=}";; esac; done; done
     case " $* " in *" term_"*) "$HOME/.local/bin/tx-tema" gen >/dev/null 2>&1 ;; esac
+    case " $* " in *" kb_"*) ( "$HOME/.local/bin/tx-ctl" kbdreload >/dev/null 2>&1 & ) ;; esac
     if wayland; then mango_gen; mango_vivo
     else
       picom_gen; i3_gen; pgrep -x picom >/dev/null && reiniciar

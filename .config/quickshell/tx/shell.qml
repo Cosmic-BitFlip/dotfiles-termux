@@ -1566,6 +1566,17 @@ PanelWindow {
         Icone { glifo: "\uf0e7  testar vibração"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
           onToque: Quickshell.execDetached([bar.ctl, "vibrar", String(Visual.vibra_ms)]) }
       }
+      Pagina { nome: "teclado"
+        Repeater { model: Catalogo.filtrar("teclado"); Linha { required property var modelData; d: modelData } }
+        Icone { glifo: "\uf0e7  testar som e vibração"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
+          onToque: Quickshell.execDetached([bar.ctl, "kbdteste"]) }
+        Icone { glifo: "\uf11c  abrir ou fechar o teclado agora"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
+          onToque: Quickshell.execDetached([bar.ctl, "kbd"]) }
+        Icone { glifo: "\uf0e2  restaurar o teclado"; largura: cfg.cw; alto: 56; tamanho: 20; fundo: bar.cCartao
+          onToque: { Quickshell.execDetached(["tx-visual", "reset", "kb_"]); recVis.restart() } }
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: bar.cMudo; font.pixelSize: Visual.fs(14)
+          text: "O mostrar e esconder automático precisa de app com text-input-v3 (foot, Firefox/GTK). O som e a vibração vêm do que o teclado imprime ao digitar (wvkbd -o): teclas Shift, Ctrl e troca de camada não fazem feedback. A vibração é instantânea com root (sysfs do vibrador); sem root usa o Termux:API e chega atrasada. Mudar altura, letras, opacidade ou o modo automático recria o teclado." }
+      }
       Pagina { nome: "aparencia"
         Repeater { model: Catalogo.filtrar("aparencia"); Linha { required property var modelData; d: modelData } }
       }

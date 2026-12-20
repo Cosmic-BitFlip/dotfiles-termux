@@ -1,0 +1,246 @@
+#!/data/data/com.termux/files/usr/bin/python3
+"""tx-kbdfeel: som e vibração ao digitar no wvkbd (substitui o clickclack).
+
+O wvkbd não faz feedback (fora do escopo dele), mas com -o imprime cada tecla no
+stdout. O tx-ctl sobe:  wvkbd-mobintl -o ... | tx-kbdfeel
+
+  tx-kbdfeel            lê as teclas do stdin (uso normal, pelo tx-ctl)
+  tx-kbdfeel --test     toca um clique e vibra uma vez, com os ajustes atuais
+  tx-kbdfeel --gen      (re)gera os sons em ~/.cache/tx/kbd-sounds
+
+Ajustes (~/.config/tx/visual, relidos a cada tecla; mexer não precisa reiniciar):
+  kb_vibra=1|0  kb_vibra_ms=12  kb_som=1|0  kb_som_tipo=click|soft|thock  kb_vol=60
+
+Vibração: com root, um shell root fica aberto e escreve direto no sysfs do vibrador
+(sem custo por tecla); sem root, termux-vibrate (lento: o toque chega atrasado).
+Som: paplay (pulseaudio, que o tx-supervise já mantém de pé).
+"""
+import math, os, random, signal, struct, subprocess, sys, threading, time, wave
+
+HOME = os.path.expanduser("~")
+CFG = os.path.join(HOME, ".config/tx/visual")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "tx")
+SONS = os.path.join(CACHE, "kbd-sounds")
+TIPOS = ("click", "soft", "thock")
+RATE = 22050
+VIBRA_SYS = "/sys/class/leds/vibrator"
+
+DEF = {"kb_vibra": "1", "kb_vibra_ms": "12", "kb_som": "0", "kb_som_tipo": "click", "kb_vol": "60"}
+_cfg, _mt = dict(DEF), -1
+
+
+def cfg(k):
+    """Valor do ajuste k; o arquivo só é relido quando muda."""
+    global _cfg, _mt
+    try:
+        mt = os.stat(CFG).st_mtime_ns
+    except OSError:
+        mt = 0
+    if mt != _mt:
+        _mt = mt
+        c = dict(DEF)
+        try:
+            with open(CFG) as f:
+                for l in f:
+                    if "=" in l:
+                        a, b = l.rstrip("\n").split("=", 1)
+                        if a in DEF:
+                            c[a] = b
+        except OSError:
+            pass
+        _cfg = c
+    return _cfg[k]
+
+
+def inteiro(k, lo, hi):
+    try:
+        return max(lo, min(hi, int(cfg(k))))
+    except ValueError:
+        return int(DEF[k])
+
+
+# ---------------------------------------------------------------- sons
+def sintetiza(tipo, especial):
+    """Um clique curto em PCM 16 bits. 'especial' (espaço, enter, apagar) é mais grave."""
+    rnd = random.Random(7)
+    f = {"click": 3600, "soft": 900, "thock": 210}[tipo] * (0.62 if especial else 1)
+    dur = {"click": 0.035, "soft": 0.06, "thock": 0.085}[tipo]
+    tau = dur / 4.5
+    n = int(RATE * dur)
+    out, lp = [], 0.0
+    for i in range(n):
+        t = i / RATE
+        env = math.exp(-t / tau)
+        ruido = rnd.uniform(-1, 1)
+        lp += 0.35 * (ruido - lp)                       # ruído suavizado (corpo da batida)
+        if tipo == "click":                             # estalo seco: ruído rápido + tom agudo
+            v = 0.55 * ruido * math.exp(-t / 0.0007) + 0.45 * math.sin(2 * math.pi * f * t) * env
+        elif tipo == "soft":                            # toque macio, sem ataque duro
+            ataque = min(1.0, t / 0.0015)
+            v = ataque * (0.8 * math.sin(2 * math.pi * f * t) + 0.25 * lp) * env
+        else:                                           # 'thock': graves com pancada curta
+            v = (0.8 * math.sin(2 * math.pi * f * t) + 0.35 * math.sin(2 * math.pi * f * 0.5 * t)
+                 + 0.5 * lp * math.exp(-t / 0.004)) * env
+        out.append(v)
+    pico = max(abs(x) for x in out) or 1
+    return [int(32000 * x / pico) for x in out]
+
+
+def gera(forca=False):
+    os.makedirs(SONS, exist_ok=True)
+    for tipo in TIPOS:
+        for sufixo, esp in (("n", False), ("s", True)):
+            p = os.path.join(SONS, "%s-%s.wav" % (tipo, sufixo))
+            if os.path.exists(p) and not forca:
+                continue
+            dados = sintetiza(tipo, esp)
+            with wave.open(p + ".t", "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
+                w.writeframes(struct.pack("<%dh" % len(dados), *dados))
+            os.replace(p + ".t", p)
+
+
+_filhos = []
+
+
+def lanca(cmd):
+    """Dispara um processo sem esperar; os que já acabaram são recolhidos (sem zumbis)."""
+    _filhos[:] = [p for p in _filhos if p.poll() is None]
+    try:
+        _filhos.append(subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, start_new_session=True))
+    except OSError:
+        pass
+
+
+_ultimo_som = 0.0
+
+
+def som(especial):
+    global _ultimo_som
+    agora = time.monotonic()
+    if agora - _ultimo_som < 0.02:                      # no máximo ~50 sons por segundo
+        return
+    _ultimo_som = agora
+    tipo = cfg("kb_som_tipo")
+    if tipo not in TIPOS:
+        tipo = "click"
+    arq = os.path.join(SONS, "%s-%s.wav" % (tipo, "s" if especial else "n"))
+    if not os.path.exists(arq):
+        gera()
+    vol = inteiro("kb_vol", 0, 100) * 65536 // 100
+    lanca(["paplay", "--volume=%d" % vol, arq])
+
+
+# ---------------------------------------------------------------- vibração
+class Vibra:
+    """Shell root persistente (se houver root); senão termux-vibrate com limite de ritmo."""
+
+    def __init__(self):
+        self.sh = None
+        self.proximo_teste = 0.0
+        self.root = None            # None = ainda não sabe
+        self.trava = threading.Lock()
+        self.ultimo_tv = 0.0
+
+    def _abre(self):
+        if os.path.exists(os.path.join(HOME, ".config/tx/noroot")):
+            self.root = False
+            return
+        try:
+            ok = subprocess.run(["tx-su", "--ok"], stdin=subprocess.DEVNULL, timeout=8,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+        if ok:
+            try:
+                self.sh = subprocess.Popen(["su", "-c", "sh"], stdin=subprocess.PIPE,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                ok = False
+        self.root = ok
+        self.proximo_teste = time.monotonic() + 60
+
+    def prepara(self):
+        """Descobre o root em segundo plano, para a primeira tecla não esperar."""
+        threading.Thread(target=self._abre_seguro, daemon=True).start()
+
+    def _abre_seguro(self):
+        with self.trava:
+            if self.root is None or (not self.root and time.monotonic() > self.proximo_teste):
+                self._abre()
+
+    def vibra(self, ms):
+        if self.root is None:                           # ainda descobrindo se há root
+            return
+        if self.root:
+            if self.sh and self.sh.poll() is None:
+                try:
+                    cmd = "echo %d > %s/duration; echo 1 > %s/activate\n" % (ms, VIBRA_SYS, VIBRA_SYS)
+                    self.sh.stdin.write(cmd.encode()); self.sh.stdin.flush()
+                    return
+                except (BrokenPipeError, OSError):
+                    pass
+            self.sh = None; self.root = None; self.prepara()   # o shell root morreu: reabre
+            return
+        agora = time.monotonic()
+        if agora > self.proximo_teste:                  # o root pode ter subido depois do boot
+            self.proximo_teste = agora + 60
+            self.prepara()
+        if agora - self.ultimo_tv < 0.15:               # termux-vibrate é lento: não empilha
+            return
+        self.ultimo_tv = agora
+        lanca(["termux-vibrate", "-d", str(ms), "-f"])
+
+
+V = Vibra()
+
+
+def tecla(c):
+    especial = c in " \n\b\t"
+    if cfg("kb_som") == "1":
+        som(especial)
+    if cfg("kb_vibra") == "1":
+        V.vibra(inteiro("kb_vibra_ms", 3, 80))
+
+
+def principal():
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    gera()
+    V.prepara()
+    fd = sys.stdin.fileno()
+    resto = b""
+    while True:
+        try:
+            b = os.read(fd, 256)
+        except InterruptedError:
+            continue
+        if not b:
+            break                                       # o wvkbd saiu
+        b = resto + b
+        try:
+            s, resto = b.decode("utf-8"), b""
+        except UnicodeDecodeError as e:                 # caractere cortado no meio: espera o resto
+            s, resto = b[:e.start].decode("utf-8", "ignore"), b[e.start:]
+        for c in s:
+            tecla(c)
+
+
+if __name__ == "__main__":
+    a = sys.argv[1] if len(sys.argv) > 1 else ""
+    if a == "--gen":
+        gera(True); print("sons gerados em", SONS)
+    elif a == "--test":
+        gera()
+        V.prepara(); time.sleep(0.8)
+        if cfg("kb_som") == "1":
+            som(False); time.sleep(0.25); som(True)
+        elif cfg("kb_vibra") != "1":
+            print("som e vibração estão desligados nos ajustes", file=sys.stderr)
+        if cfg("kb_vibra") == "1":
+            V.vibra(inteiro("kb_vibra_ms", 3, 80))
+        time.sleep(0.5)
+    elif a in ("-h", "--help"):
+        print(__doc__)
+    else:
+        principal()

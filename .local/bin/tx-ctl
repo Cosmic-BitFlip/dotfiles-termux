@@ -218,35 +218,45 @@ for k, v in pairs: print(k); print(v)
 PY
 }
 
+kbcfg(){  # kbcfg CHAVE PADRAO: valor de ~/.config/tx/visual (a aba Configurações > Teclado grava lá)
+  local v; v=$(sed -n "s/^$1=//p" "$HOME/.config/tx/visual" 2>/dev/null | tail -1); echo "${v:-$2}"
+}
 kbd_auto(){  # 0 se o modo automatico (wvkbd --auto) esta ligado e o binario suporta
-  [ -e "$HOME/.config/tx/kbd-noauto" ] && return 1
+  [ -e "$HOME/.config/tx/kbd-noauto" ] && return 1          # legado: o mesmo que kb_auto=0
+  [ "$(kbcfg kb_auto 1)" = 0 ] && return 1
   wvkbd-mobintl --help 2>&1 | grep -q -- '--auto'
 }
 
 kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o tema
   # uso: kbd_start [hidden]  (hidden: sobe escondido; no modo auto ele aparece sozinho ao focar um campo)
-  local w h min max hp hl mode=$1   # $1 antes do set -- abaixo
+  local w h min max hp hl mode=$1 pct fonte opac a   # $1 antes do set -- abaixo
   local -a au=()
   kbd_auto && au=(--auto)
   [ "$mode" = hidden ] && au+=(--hidden)
   g=$(screen); set -- $g; w=${1:-720}; h=${2:-1640}
   if [ "$w" -gt "$h" ]; then min=$h; max=$w; else min=$w; max=$h; fi
-  hp=$((max * 36 / 100)); hl=$((min * 36 / 100))
-  [ "$hp" -lt 320 ] && hp=320; [ "$hp" -gt 760 ] && hp=760
-  [ "$hl" -lt 220 ] && hl=220; [ "$hl" -gt 480 ] && hl=480
+  pct=$(kbcfg kb_altura 36); case $pct in ''|*[!0-9]*) pct=36;; esac
+  [ "$pct" -lt 25 ] && pct=25; [ "$pct" -gt 50 ] && pct=50
+  hp=$((max * pct / 100)); hl=$((min * pct / 100))
+  # limites do padrao (36%) acompanham a altura escolhida
+  [ "$hp" -lt $((320 * pct / 36)) ] && hp=$((320 * pct / 36)); [ "$hp" -gt $((760 * pct / 36)) ] && hp=$((760 * pct / 36))
+  [ "$hl" -lt $((220 * pct / 36)) ] && hl=$((220 * pct / 36)); [ "$hl" -gt $((480 * pct / 36)) ] && hl=$((480 * pct / 36))
+  fonte=$(kbcfg kb_fonte 22); case $fonte in ''|*[!0-9]*) fonte=22;; esac
+  opac=$(kbcfg kb_opac 100);  case $opac  in ''|*[!0-9]*) opac=100;; esac
+  [ "$opac" -gt 100 ] && opac=100; a=$((opac * 255 / 100))
   local -a cor=() ex=(); mapfile -t cor < <(kbd_args)
   # padrao: zona exclusiva (o mango encolhe as janelas lateladas acima do teclado).
-  # Para o teclado sobrepor as janelas: touch ~/.config/tx/kbd-overlay
-  [ -e "$HOME/.config/tx/kbd-overlay" ] && ex=(--non-exclusive)
+  # Sobrepor as janelas: Configurações > Teclado > "sobrepor as janelas" (kb_overlay=1)
+  # ou, no modo antigo, touch ~/.config/tx/kbd-overlay
+  { [ "$(kbcfg kb_overlay 0)" = 1 ] || [ -e "$HOME/.config/tx/kbd-overlay" ]; } && ex=(--non-exclusive)
   pkill -x wvkbd-mobintl 2>/dev/null
   # fonte/cantos/cores do svkbd; --no-popup evita o popup que o mango nao configura.
-  # --non-exclusive: o teclado sobrepoe em vez de empurrar o fundo pra cima.
   # tamanho em pt (22) = mesmo que o svkbd (Xft size=22); "22px" ficava menor.
-  setsid -f wvkbd-mobintl -H "$hp" -L "$hl" \
-    --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --bg-alpha 255 --no-popup "${au[@]}" "${ex[@]}" "${cor[@]}" \
-    </dev/null >/dev/null 2>&1
-  # Escreve a altura do teclado em arquivo para o QML ler
-  # Sinaliza ao QML que o teclado foi aberto
+  # -o: o wvkbd imprime cada tecla; o tx-kbdfeel le isso e faz som/vibracao conforme os ajustes
+  # (a pipeline fica num sh: pkill -x wvkbd-mobintl continua acertando so o teclado).
+  setsid -f sh -c 'if command -v tx-kbdfeel >/dev/null 2>&1; then wvkbd-mobintl -o "$@" | tx-kbdfeel; else wvkbd-mobintl "$@"; fi' _ \
+    -H "$hp" -L "$hl" --fn "DejaVu Sans Bold $fonte" --corner-radius 0 -R 0 --bg-alpha "$a" --no-popup \
+    "${au[@]}" "${ex[@]}" "${cor[@]}" </dev/null >/dev/null 2>&1
   # kbd.started: o tx-supervise sabe que ele deve estar de pe.
   # kbd: "visivel por pedido manual" (no modo auto o wvkbd mostra/esconde sozinho e nao reporta o estado)
   touch "$C/kbd.started"
@@ -291,12 +301,12 @@ kbdreload(){  # girou a tela ou mudou o tema: recria no tamanho/cor certos
 
 kbdauto(){  # tx-ctl kbdauto [on|off|status]: liga/desliga o mostrar/esconder automatico
   case ${1:-status} in
-    on)  rm -f "$HOME/.config/tx/kbd-noauto"; kbdreload_force;;
-    off) mkdir -p "$HOME/.config/tx"; touch "$HOME/.config/tx/kbd-noauto"; kbdreload_force;;
+    on)  rm -f "$HOME/.config/tx/kbd-noauto"; tx-visual set kb_auto 1; sleep 1;;
+    off) tx-visual set kb_auto 0; sleep 1;;
   esac
   if kbd_auto; then echo "kbd auto: on"; else echo "kbd auto: off"; fi
 }
-kbdreload_force(){ [ "$WL" = 1 ] || return 0; if kbd_auto; then kbd_start hidden; else rm -f "$C/kbd.started" "$C/kbd"; pkill -x wvkbd-mobintl 2>/dev/null; fi; }
+kbdteste(){ tx-kbdfeel --test; }   # um clique + uma vibracao com os ajustes atuais
 
 # ---- apps ----
 apps(){
@@ -757,6 +767,6 @@ boot(){
 }
 
 case $1 in
-  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|radios|radio|cidade|vol|bri|vibrar|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|kbdauto|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|gacao|wallanim|wallposter|wallnext|wallanimado|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
+  boot|wallset|monsize|surfsz|outsync|orient|orientwatch|wallcache|wallsearch|walldl|apps|launch|bat|sys|weather|wifi|radios|radio|cidade|vol|bri|vibrar|toggles|torch|touchmode|volstep|kbd|kbdshow|kbdhide|kbdreload|kbdauto|kbdteste|closeall|reload|tags|view|dispatch|clients|focus|close|wsrel|gmove|gclose|gesturewatch|gacao|wallanim|wallposter|wallnext|wallanimado|overview|curtag|focusedid|bar_start|kbd_start) "$@";;
   *) echo "uso: tx-ctl <comando>";;
 esac

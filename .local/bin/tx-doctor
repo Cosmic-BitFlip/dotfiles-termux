@@ -32,6 +32,8 @@ run(){
   if pgrep -x wvkbd-mobintl >/dev/null 2>&1; then
     if tr '\0' ' ' < /proc/$(pgrep -x wvkbd-mobintl | head -1)/cmdline | grep -q -- '--auto'; then echo "OK    teclado: modo auto (mostra/esconde pelo foco)"
     else echo "OK    teclado: modo manual (tx-ctl kbdauto on para o automatico)"; fi
+    ok "feedback do teclado (tx-kbdfeel) rodando" 'pgrep -f tx-kbdfeel'
+    ok "paplay para o som do teclado" 'command -v paplay'
   fi
   ok "orientwatch rodando" 'pgrep -f "tx-ctl orientwatch"'
   ok "gesturewatch rodando" 'pgrep -f "tx-ctl gesturewatch"'

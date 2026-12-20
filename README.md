@@ -50,6 +50,15 @@ tema/efeitos. Nada existente é perdido: o que já existir vai para
   foot e Firefox/GTK; o mango já expõe input-method-v2). Desligar:
   `tx-ctl kbdauto off` (ou `touch ~/.config/tx/kbd-noauto`). O botão da barra
   continua funcionando como override manual.
+  **Configurações › Teclado**: automático, sobrepor/empurrar janelas, altura,
+  tamanho das letras, opacidade, **vibração** (duração) e **som** (estalo,
+  macio, grave; volume). O feedback não é do wvkbd: o `tx-ctl` sobe
+  `wvkbd-mobintl -o | tx-kbdfeel`, que lê cada tecla impressa e toca um clique
+  (`paplay`) e vibra (com root, escreve direto no sysfs do vibrador por um shell
+  root persistente; sem root usa `termux-vibrate`, que chega atrasado). Shift,
+  Ctrl e troca de camada não geram feedback porque o `-o` não imprime essas
+  teclas. Os ajustes ficam em `~/.config/tx/visual` (`kb_*`) e o `tx-kbdfeel`
+  os relê a cada tecla.
   O tamanho acompanha a tela (~1/3), as cores vêm do tema e o teclado fica
   sobreposto (não empurra o wallpaper/janelas para cima).
 - **Papel de parede**: Ajustes › Wallpaper mostra as pastas
@@ -100,6 +109,8 @@ tx-ctl kbdshow        # só mostra (usado ao abrir a busca)
 tx-ctl kbdhide        # só esconde (sem matar o processo)
 tx-ctl kbdreload      # recria o teclado (rotação/tema)
 tx-ctl kbdauto [on|off]  # mostrar/esconder automático pelo foco (wvkbd --auto)
+tx-ctl kbdteste       # um clique + uma vibração com os ajustes atuais
+tx-kbdfeel --gen      # regenera os sons do teclado (~/.cache/tx/kbd-sounds)
 tx-firefox            # aplica os ajustes de toque nos perfis do Firefox
 tx-tema gen           # regenera tema, cores do mango, foot e teclado
 tx-visual apply       # reaplica efeitos/cores do compositor
