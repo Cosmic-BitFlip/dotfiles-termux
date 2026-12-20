@@ -13,7 +13,7 @@ DEF=(c_anim=1 c_open=slide-in c_odir=up c_close=slide-out c_cdir=down c_dopen=26
      c_raio=0 c_sombra=0 c_fade=1 c_inativa=100 c_dim=0 i3_borda=3 i3_gaps=5 i3_ext=8 term_opac=88
      blur=0 blur_cam=0 blur_rad=6 blur_pass=2 blur_eco=1 curva=padrao
      g_up=overview g_down=fechar g_left=mover_prox g_right=mover_ant wpanim=1
-     kb_auto=1 kb_vibra=1 kb_vibra_ms=12 kb_som=0 kb_som_tipo=click kb_vol=60
+     kb_auto=1 kb_vibra=1 kb_vibra_ms=25 kb_som=0 kb_som_tipo=click kb_vol=60
      kb_altura=36 kb_fonte=22 kb_opac=100 kb_overlay=0)
 
 raw(){ sed -n "s/^$1=//p" "$F" 2>/dev/null | tail -1; }

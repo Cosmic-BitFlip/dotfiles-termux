@@ -6,10 +6,11 @@ stdout. O tx-ctl sobe:  wvkbd-mobintl -o ... | tx-kbdfeel
 
   tx-kbdfeel            lê as teclas do stdin (uso normal, pelo tx-ctl)
   tx-kbdfeel --test     toca um clique e vibra uma vez, com os ajustes atuais
+  tx-kbdfeel --diag     testa cada jeito de vibrar e diz qual funciona
   tx-kbdfeel --gen      (re)gera os sons em ~/.cache/tx/kbd-sounds
 
 Ajustes (~/.config/tx/visual, relidos a cada tecla; mexer não precisa reiniciar):
-  kb_vibra=1|0  kb_vibra_ms=12  kb_som=1|0  kb_som_tipo=click|soft|thock  kb_vol=60
+  kb_vibra=1|0  kb_vibra_ms=25  kb_som=1|0  kb_som_tipo=click|soft|thock  kb_vol=60
 
 Vibração: com root, um shell root fica aberto e escreve direto no sysfs do vibrador
 (sem custo por tecla); sem root, termux-vibrate (lento: o toque chega atrasado).
@@ -25,7 +26,7 @@ TIPOS = ("click", "soft", "thock")
 RATE = 22050
 VIBRA_SYS = "/sys/class/leds/vibrator"
 
-DEF = {"kb_vibra": "1", "kb_vibra_ms": "12", "kb_som": "0", "kb_som_tipo": "click", "kb_vol": "60"}
+DEF = {"kb_vibra": "1", "kb_vibra_ms": "25", "kb_som": "0", "kb_som_tipo": "click", "kb_vol": "60"}
 _cfg, _mt = dict(DEF), -1
 
 
@@ -133,64 +134,109 @@ def som(especial):
 
 
 # ---------------------------------------------------------------- vibração
+def cmd_sysfs(ms):
+    return "cd %s && echo %d > duration && echo 1 > activate" % (VIBRA_SYS, ms)
+
+
 class Vibra:
-    """Shell root persistente (se houver root); senão termux-vibrate com limite de ritmo."""
+    """Escolhe o melhor jeito de vibrar e confirma que ele funciona antes de usar:
+       shell  : shell root persistente escrevendo no sysfs (sem custo por tecla)
+       txsu   : um 'tx-su' por tecla (o mesmo caminho do tx-ctl vibrar; mais lento)
+       termux : termux-vibrate (Termux:API; lento, sem root)"""
 
     def __init__(self):
         self.sh = None
+        self.modo = None            # None = ainda descobrindo
+        self.nota = ""
         self.proximo_teste = 0.0
-        self.root = None            # None = ainda não sabe
         self.trava = threading.Lock()
-        self.ultimo_tv = 0.0
+        self.ultimo = 0.0
 
+    # --- os três jeitos
+    def _shell(self, ms):
+        if not (self.sh and self.sh.poll() is None):
+            return False
+        try:
+            self.sh.stdin.write((cmd_sysfs(ms) + "\n").encode()); self.sh.stdin.flush()
+            return True
+        except (BrokenPipeError, OSError):
+            return False
+
+    def _txsu(self, ms):
+        lanca(["tx-su", cmd_sysfs(ms)])
+
+    def _termux(self, ms):
+        lanca(["termux-vibrate", "-d", str(ms), "-f"])
+
+    # --- descoberta
     def _abre(self):
+        self.proximo_teste = time.monotonic() + 60
         if os.path.exists(os.path.join(HOME, ".config/tx/noroot")):
-            self.root = False
+            self.modo, self.nota = "termux", "root desligado (~/.config/tx/noroot)"
             return
         try:
-            ok = subprocess.run(["tx-su", "--ok"], stdin=subprocess.DEVNULL, timeout=8,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            ok = False
-        if ok:
-            try:
-                self.sh = subprocess.Popen(["su", "-c", "sh"], stdin=subprocess.PIPE,
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except OSError:
-                ok = False
-        self.root = ok
-        self.proximo_teste = time.monotonic() + 60
+            rc = subprocess.run(["tx-su", "--ok"], stdin=subprocess.DEVNULL, timeout=8,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            rc, self.nota = 1, "tx-su --ok falhou: %s" % e
+        if rc != 0:
+            self.modo = "termux"
+            self.nota = self.nota or "sem root agora (tx-su --ok saiu com %s); tento de novo em 60 s" % rc
+            return
+        # há root: o shell persistente só vale se provar que executa comandos
+        marca = os.path.join(CACHE, "kbdfeel.shell")
+        try:
+            os.remove(marca)
+        except OSError:
+            pass
+        try:
+            self.sh = subprocess.Popen(["su", "-c", "sh"], stdin=subprocess.PIPE,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.sh.stdin.write(("echo ok > '%s'\n" % marca).encode()); self.sh.stdin.flush()
+            for _ in range(30):
+                if os.path.exists(marca):
+                    self.modo, self.nota = "shell", "shell root persistente verificado"
+                    return
+                time.sleep(0.1)
+        except OSError as e:
+            self.nota = "su -c sh falhou: %s" % e
+        try:
+            if self.sh:
+                self.sh.kill()
+        except OSError:
+            pass
+        self.sh = None
+        self.modo = "txsu"
+        self.nota = self.nota or "o shell root persistente nao respondeu; uso tx-su por tecla"
 
     def prepara(self):
-        """Descobre o root em segundo plano, para a primeira tecla não esperar."""
-        threading.Thread(target=self._abre_seguro, daemon=True).start()
+        """Descobre o jeito em segundo plano (a primeira tecla não espera). Devolve a thread."""
+        t = threading.Thread(target=self._abre_seguro, daemon=True)
+        t.start()
+        return t
 
     def _abre_seguro(self):
         with self.trava:
-            if self.root is None or (not self.root and time.monotonic() > self.proximo_teste):
+            if self.modo is None or (self.modo == "termux" and time.monotonic() > self.proximo_teste):
                 self._abre()
 
     def vibra(self, ms):
-        if self.root is None:                           # ainda descobrindo se há root
+        m = self.modo
+        if m is None:
             return
-        if self.root:
-            if self.sh and self.sh.poll() is None:
-                try:
-                    cmd = "echo %d > %s/duration; echo 1 > %s/activate\n" % (ms, VIBRA_SYS, VIBRA_SYS)
-                    self.sh.stdin.write(cmd.encode()); self.sh.stdin.flush()
-                    return
-                except (BrokenPipeError, OSError):
-                    pass
-            self.sh = None; self.root = None; self.prepara()   # o shell root morreu: reabre
+        if m == "shell":
+            if self._shell(ms):
+                return
+            self.sh = None; self.modo = None; self.prepara()   # o shell morreu: reabre
             return
         agora = time.monotonic()
-        if agora > self.proximo_teste:                  # o root pode ter subido depois do boot
+        if m == "termux" and agora > self.proximo_teste:        # o root pode ter subido depois do boot
             self.proximo_teste = agora + 60
             self.prepara()
-        if agora - self.ultimo_tv < 0.15:               # termux-vibrate é lento: não empilha
+        if agora - self.ultimo < 0.15:                          # tx-su/termux-vibrate sao lentos: nao empilha
             return
-        self.ultimo_tv = agora
-        lanca(["termux-vibrate", "-d", str(ms), "-f"])
+        self.ultimo = agora
+        (self._txsu if m == "txsu" else self._termux)(ms)
 
 
 V = Vibra()
@@ -202,6 +248,33 @@ def tecla(c):
         som(especial)
     if cfg("kb_vibra") == "1":
         V.vibra(inteiro("kb_vibra_ms", 3, 80))
+
+
+def diag():
+    import shutil
+    def roda(cmd, t=8):
+        try:
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=t)
+            return r.returncode, (r.stdout + r.stderr).strip()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return -1, str(e)
+    print("ajustes: kb_vibra=%s kb_vibra_ms=%s kb_som=%s" % (cfg("kb_vibra"), cfg("kb_vibra_ms"), cfg("kb_som")))
+    print("daemon rodando:", roda(["pgrep", "-f", "tx-kbdfeel"])[1].replace("\n", " ") or "NAO")
+    print("noroot:", os.path.exists(os.path.join(HOME, ".config/tx/noroot")))
+    rc, o = roda(["tx-su", "--ok"]); print("tx-su --ok ->", rc, "(0 = tem root)")
+    if rc == 0:
+        print("vibrador no sysfs:", roda(["tx-su", "ls %s; cat %s/duration %s/max_brightness 2>&1" % (VIBRA_SYS, VIBRA_SYS, VIBRA_SYS)])[1] or "(nada)")
+    t = V.prepara(); t.join(12)
+    print("jeito escolhido:", V.modo, "-", V.nota)
+    ms = 80
+    for nome, f in (("shell root", V._shell), ("tx-su", V._txsu), ("termux-vibrate", V._termux)):
+        if nome == "shell root" and not (V.sh and V.sh.poll() is None):
+            print("- shell root: indisponivel"); continue
+        print("- tentando %s (%d ms)... sentiu?" % (nome, ms)); sys.stdout.flush()
+        f(ms); time.sleep(1.5)
+    rc, o = roda(["termux-vibrate", "-d", "80", "-f"], 6)
+    print("termux-vibrate saiu com", rc, o[:200])
+    print("paplay:", shutil.which("paplay"), "| termux-vibrate:", shutil.which("termux-vibrate"))
 
 
 def principal():
@@ -232,7 +305,7 @@ if __name__ == "__main__":
         gera(True); print("sons gerados em", SONS)
     elif a == "--test":
         gera()
-        V.prepara(); time.sleep(0.8)
+        V.prepara().join(12)
         if cfg("kb_som") == "1":
             som(False); time.sleep(0.25); som(True)
         elif cfg("kb_vibra") != "1":
@@ -240,6 +313,8 @@ if __name__ == "__main__":
         if cfg("kb_vibra") == "1":
             V.vibra(inteiro("kb_vibra_ms", 3, 80))
         time.sleep(0.5)
+    elif a == "--diag":
+        diag()
     elif a in ("-h", "--help"):
         print(__doc__)
     else:

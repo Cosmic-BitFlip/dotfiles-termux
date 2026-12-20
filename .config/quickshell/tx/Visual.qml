@@ -106,7 +106,7 @@ Singleton {
   property int kb_fonte: 22              // pt
   property int kb_opac: 100              // %
   property int kb_vibra: 1               // vibrar ao digitar
-  property int kb_vibra_ms: 12
+  property int kb_vibra_ms: 25
   property int kb_som: 0                 // clique sonoro ao digitar
   property string kb_som_tipo: "click"   // click | soft | thock
   property int kb_vol: 60

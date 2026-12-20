@@ -131,7 +131,7 @@ Singleton {
     s("teclado", "tamanho das letras", "kb_fonte", 16, 30, 1, " pt", "fonte"),
     s("teclado", "opacidade do fundo", "kb_opac", 40, 100, 5, "%", "transparencia vidro"),
     o("teclado", "vibrar ao digitar", "kb_vibra", sn, "haptico feedback"),
-    s("teclado", "duração da vibração", "kb_vibra_ms", 3, 40, 1, " ms", "haptico"),
+    s("teclado", "duração da vibração", "kb_vibra_ms", 10, 80, 5, " ms", "haptico"),
     o("teclado", "som de clique ao digitar", "kb_som", sn, "audio barulho clique"),
     o("teclado", "tipo do som", "kb_som_tipo", [{ t: "estalo", v: "click" }, { t: "macio", v: "soft" }, { t: "grave", v: "thock" }], "clique mecanico"),
     s("teclado", "volume do clique", "kb_vol", 10, 100, 5, "%", "som audio"),
