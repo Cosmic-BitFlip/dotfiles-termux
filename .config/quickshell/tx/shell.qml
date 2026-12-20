@@ -57,7 +57,7 @@ PanelWindow {
   readonly property var todosTog: ["wifi", "bt", "lanterna", "toque", "dnd", "terminal", "config", "aviao", "dados", "teclado"]
   readonly property var nomesAbas: ({ rede: "rede", midia: "mídia", sistema: "sistema", clima: "clima", notif: "notificações", agenda: "agenda", janela: "janelas" })
   readonly property var nomesTog: ({ wifi: "Wi-Fi", bt: "Bluetooth", lanterna: "lanterna", toque: "modo de toque", dnd: "não perturbar", terminal: "terminal", config: "ajustes", aviao: "modo avião", dados: "dados móveis", teclado: "teclado" })
-  readonly property var ocultosPadrao: ["redes", "aviao", "dados", "teclado"]   // itens novos que entram desligados em listas já salvas
+  readonly property var ocultosPadrao: ["redes", "aviao", "dados", "teclado", "vol", "bri", "ram", "dnd", "ajustes"]   // itens novos que entram desligados em listas já salvas
   readonly property var abasAtivas: lerOrdem(Visual.p_abas, todosAbas).filter(function (x) { return x.on }).map(function (x) { return x.k })
   readonly property var togAtivos: lerOrdem(Visual.p_toggles, todosTog).filter(function (x) { return x.on }).map(function (x) { return x.k })
   readonly property int nNotif: nt.item ? nt.item.lista.values.length : 0
@@ -77,8 +77,10 @@ PanelWindow {
   property var    tagsOcupados: []      // índices de tags com janelas
   property int    ordemVista: ({ paginas: 0, janela: 1, notif: 2, calendario: 3, todo: 4, config: 5 })[vista]
   readonly property var todosEsq: ["menu", "ws", "kbd"]
-  readonly property var todosDir: ["janela", "sino", "clima", "bat", "hora", "redes"]
-  readonly property var nomesItens: ({ menu: "menu de apps", ws: "workspaces", kbd: "teclado", janela: "janela / layout", sino: "notificações", clima: "clima", bat: "bateria", hora: "relógio", redes: "Wi-Fi e Bluetooth" })
+  readonly property var todosDir: ["janela", "sino", "clima", "bat", "hora", "redes", "vol", "bri", "ram", "dnd", "ajustes"]
+  readonly property var todosItens: todosEsq.concat(todosDir)
+  property var noBarra: []
+  readonly property var nomesItens: ({ menu: "menu de apps", ws: "workspaces", kbd: "teclado", janela: "janela / layout", sino: "notificações", clima: "clima", bat: "bateria", hora: "relógio", redes: "Wi-Fi e Bluetooth", vol: "volume", bri: "brilho", ram: "memória", dnd: "não perturbar", ajustes: "ajustes" })
   property var    tarefas: []           // lista de tarefas [{ ok, t }], salva em ~/.config/tx/todo (uma por linha: 0|texto ou 1|texto)
   readonly property int pendentes: tarefas.filter(function (x) { return !x.ok }).length
   Process { running: true; command: ["sh", "-c", 'cat "$HOME/.config/tx/todo" 2>/dev/null']
@@ -259,17 +261,41 @@ PanelWindow {
     todos.forEach(function (k) { if (!vistos[k]) r.push({ k: k, on: ocultosPadrao.indexOf(k) < 0 }) })
     return r
   }
-  function gravarOrdem(chave, a) { visual(chave, a.map(function (x) { return (x.on ? "" : "!") + x.k }).join(",")) }
+  function lerLado(chave, e, d) {      // lista de um lado; item que está no outro lado não volta pro padrão daqui
+    var meu = chave === "esq_itens", s = meu ? e : d, o = meu ? d : e
+    var padrao = meu ? todosEsq : todosDir, r = [], vistos = {}, outros = {}
+    String(o).split(",").forEach(function (x) { x = x.trim().replace(/^!/, ""); if (x) outros[x] = 1 })
+    String(s).split(",").forEach(function (x) {
+      x = x.trim(); var on = x.charAt(0) !== "!"; if (!on) x = x.slice(1)
+      if (todosItens.indexOf(x) >= 0 && !vistos[x]) { vistos[x] = 1; r.push({ k: x, on: on }) }
+    })
+    padrao.forEach(function (k) { if (!vistos[k] && !outros[k]) r.push({ k: k, on: ocultosPadrao.indexOf(k) < 0 }) })
+    return r
+  }
+  function lado(chave) { return lerLado(chave, Visual.esq_itens, Visual.dir_itens) }
+  function strLado(a) { return a.length ? a.map(function (x) { return (x.on ? "" : "!") + x.k }).join(",") : "-" }
+  function gravarOrdem(chave, a) { visual(chave, strLado(a)) }
+  function gravarLados(e, d) {
+    var se = strLado(e), sd = strLado(d)
+    Visual.esq_itens = se; Visual.dir_itens = sd
+    Quickshell.execDetached(["sh", "-c", 'tx-visual set esq_itens "$1"; tx-visual set dir_itens "$2"', "sh", se, sd])
+  }
   function moverItem(chave, todos, i, d) {
-    var a = lerOrdem(Visual[chave], todos), j = i + d
+    var a = lado(chave), j = i + d
     if (j < 0 || j >= a.length) return
     var t = a[i]; a[i] = a[j]; a[j] = t; gravarOrdem(chave, a)
   }
-  function alternarItem(chave, todos, i) { var a = lerOrdem(Visual[chave], todos); a[i].on = !a[i].on; gravarOrdem(chave, a) }
+  function alternarItem(chave, todos, i) { var a = lado(chave); a[i].on = !a[i].on; gravarOrdem(chave, a) }
+  function trocarLado(chave, i) {      // manda o item pro fim do outro lado
+    var e = lado("esq_itens"), d = lado("dir_itens")
+    var de = chave === "esq_itens" ? e : d, para = chave === "esq_itens" ? d : e
+    para.push(de.splice(i, 1)[0]); gravarLados(e, d)
+  }
   function refazerBarra() {
-    modEsq.clear(); lerOrdem(Visual.esq_itens, todosEsq).forEach(function (x) { if (x.on) modEsq.append({ k: x.k }) })
-    modDir.clear(); lerOrdem(Visual.dir_itens, todosDir).forEach(function (x) { if (x.on) modDir.append({ k: x.k }) })
-    redeNaBarra = lerOrdem(Visual.dir_itens, todosDir).some(function (x) { return x.k === "redes" && x.on })
+    var nb = []
+    modEsq.clear(); lado("esq_itens").forEach(function (x) { if (x.on) { modEsq.append({ k: x.k }); nb.push(x.k) } })
+    modDir.clear(); lado("dir_itens").forEach(function (x) { if (x.on) { modDir.append({ k: x.k }); nb.push(x.k) } })
+    noBarra = nb; redeNaBarra = nb.indexOf("redes") >= 0
   }
   Component.onCompleted: refazerBarra()
   Connections { target: Visual
@@ -551,80 +577,7 @@ PanelWindow {
       onToque: cfg.sub = ln.d.sub }
   }
 
-  component OrdemEditor: Column {      // ordem e visibilidade dos itens de um lado da barra
-    id: oe
-    property string titulo: ""
-    property string chave: ""
-    property var todos: []
-    property var nomes: bar.nomesItens
-    readonly property var lista: bar.lerOrdem(Visual[chave], todos)
-    width: parent ? parent.width : 0; spacing: 6
-    Txt { text: oe.titulo; color: bar.cSub; font.pixelSize: Visual.fs(16); width: parent.width; wrapMode: Text.Wrap }
-    Repeater { model: oe.lista
-      Rectangle { required property var modelData; required property int index
-        width: oe.width; height: 52; radius: 14; color: bar.cCartao; opacity: modelData.on ? 1 : 0.55
-        Txt { x: 14; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Visual.fs(17); text: oe.nomes[modelData.k] || modelData.k }
-        Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-          Icone { glifo: "\uf062"; largura: 56; alto: 48; tamanho: 18; cor: index > 0 ? bar.cTexto : bar.cMudo; onToque: bar.moverItem(oe.chave, oe.todos, index, -1) }
-          Icone { glifo: "\uf063"; largura: 56; alto: 48; tamanho: 18; cor: index < oe.lista.length - 1 ? bar.cTexto : bar.cMudo; onToque: bar.moverItem(oe.chave, oe.todos, index, 1) }
-          Icone { glifo: modelData.on ? "\uf06e" : "\uf070"; largura: 56; alto: 48; tamanho: 20; cor: modelData.on ? bar.cRose : bar.cMudo; onToque: bar.alternarItem(oe.chave, oe.todos, index) } } } }
-  }
-
-  component Pagina: Flickable {        // página rolável das configurações (nome = valor de cfg.sub); os filhos entram numa coluna
-    id: pg
-    property string nome: ""
-    readonly property bool mostra: cfg.sub === nome
-    default property alias itens: col.data
-    anchors.top: cabCfg.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
-    width: parent.width; clip: true; contentHeight: col.height; boundsBehavior: Flickable.StopAtBounds
-    enabled: mostra
-    opacity: mostra ? 1 : 0
-    visible: opacity > 0.01
-    scale: Visual.escT(mostra)
-    transform: Translate { x: (pg.nome === "" ? -1 : 1) * Visual.offX(pg.mostra)
-      Behavior on x { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } } }
-    Behavior on opacity { NumberAnimation { duration: Visual.durT(); easing.type: Easing.OutCubic } }
-    Behavior on scale { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } }
-    Column { id: col; width: parent.width; spacing: 14 }
-  }
-
-  // ---------- dados (só consulta o que está visível) ----------
-  Timer { interval: Visual.relogio === "seg" ? 1000 : 10000; running: true; repeat: true; onTriggered: bar.agora = new Date() }
-  Dados { id: dTags;  comando: [bar.ctl, "tags"]; cada: 800; function onRecebeu(t) { bar.lerTags(t) } }
-  Timer { id: atualizaTag; interval: 250; repeat: false; onTriggered: dTags.atualizar() }
-  Dados { id: dBat;   comando: ["tx-ctl", "bat"];     cada: 60000 }
-  Dados { id: dClima; comando: ["tx-ctl", "weather"]; cada: 1200000 }
-  Dados { id: dSis;   comando: ["tx-ctl", "sys"];     cada: 5000; ativo: bar.aberto }
-  Dados { id: dVol;   comando: ["tx-ctl", "vol"];     cada: 4000; ativo: bar.aberto }
-  Dados { id: dBri;   comando: ["tx-ctl", "bri"];     cada: 4000; ativo: bar.aberto }
-  Dados { id: dTog;   comando: ["tx-ctl", "toggles"]; cada: 4000; ativo: bar.aberto }
-  Dados { id: dGpu;   comando: ["tx-gpu", "show"];    cada: 600000; ativo: bar.aberto && cfg.sub === "sessao" }
-  Dados { id: dWifi;  comando: ["tx-ctl", "wifi"];    cada: 15000; ativo: bar.aberto }
-  Dados { id: dRad;   comando: [bar.ctl, "radios"];   cada: bar.aberto ? 4000 : 30000; ativo: bar.aberto || bar.redeNaBarra }
-  Dados { id: dCidade; comando: [bar.ctl, "cidade"]; cada: 3600000; ativo: bar.aberto && bar.vista === "config" && cfg.sub === "clima"
-    onRecebeu: function (t) { bar.cidadeSalva = t.trim() } }
-  Timer { id: atrasoClima; interval: 1500; onTriggered: dClima.atualizar() }
-  Timer { id: atrasoRad; interval: 900; onTriggered: dRad.atualizar() }
-  Timer { id: atrasoTog; interval: 700; onTriggered: dTog.atualizar() }
-
-  Timer { id: orient; interval: 150; onTriggered: Quickshell.execDetached(["tx-ctl", "orient"]) }
-  Timer { id: recVis; interval: 1500; onTriggered: Visual.recarregar() }
-
-  // ---------- barra ----------
-  MouseArea { width: parent.width; height: bar.altura; onClicked: bar.mostrar("paginas") }
-
-  // ---------- barra: uma pílula só; o miolo fica livre para o recorte da câmera ----------
-  Rectangle {
-    id: pilula
-    x: Visual.margem; width: parent.width - 2 * Visual.margem
-    y: (bar.altura - height) / 2; height: bar.altura - 12
-    radius: Visual.forma === "pilula" ? height / 2 : Visual.forma === "medio" ? 16 : 4
-    color: bar.cFundo; border.width: Visual.borda; border.color: bar.cCartao
-    Behavior on color { ColorAnimation { duration: 250 } }
-
-    Row { id: esq; anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-      Repeater { model: modEsq                // ordem e itens: Configurações > Barra
-        delegate: DelegateChooser { role: "k"
+  component ItensBarra: DelegateChooser { role: "k"
           DelegateChoice { roleValue: "menu"
             Icone { alto: bar.altura - 12; glifo: Visual.menu; cor: bar.cRose; tamanho: bar.ico + 4; largura: Math.round(52 * bar.esc)
               onToque: { bar.aberto = false; bar.appsAberto = !bar.appsAberto } }
@@ -655,18 +608,6 @@ PanelWindow {
             Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf11c"; largura: Math.round(60 * bar.esc); fundo: bar.cCartao
         onToque: Quickshell.execDetached(["tx-ctl", "kbd"]) }
           }
-        }
-      }
-    }
-
-    Rectangle {                        // contorno do recorte da câmera: só aparece em Configurações > Barra
-      visible: bar.aberto && bar.vista === "config" && cfg.sub === "barra"
-      anchors.centerIn: parent; width: Visual.cutout; height: parent.height - 10; radius: 8
-      color: "transparent"; border.width: 2; border.color: bar.cLove }
-
-    Row { id: dir; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
-      Repeater { model: modDir
-        delegate: DelegateChooser { role: "k"
           DelegateChoice { roleValue: "janela"
         Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf24d"; largura: Math.round(42 * bar.esc); onToque: bar.mostrar("janela") }
           }
@@ -690,8 +631,106 @@ PanelWindow {
           DelegateChoice { roleValue: "hora"
         Chip { glifo: ""; valor: bar.hora() + bar.dataBarra(); onToque: bar.mostrar("calendario") }
           }
-        }
-      }
+          DelegateChoice { roleValue: "vol"
+            Chip { glifo: (Number(dVol.texto) || 0) > 0 ? "\uf028" : "\uf026"; valor: (Number(dVol.texto) || 0) + "%"; onToque: bar.mostrar("paginas") }
+          }
+          DelegateChoice { roleValue: "bri"
+            Chip { glifo: "\uf185"; valor: (Number(dBri.texto) || 0) + "%"; onToque: bar.mostrar("paginas") }
+          }
+          DelegateChoice { roleValue: "ram"
+            Chip { glifo: "\uf2db"; valor: (bar.sy.ramp || 0) + "%"; onToque: bar.mostrar("paginas", bar.pgRec) }
+          }
+          DelegateChoice { roleValue: "dnd"
+            Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf186"; largura: Math.round(42 * bar.esc); cor: bar.pausado ? bar.cLove : bar.cTexto; onToque: bar.alternarDnd() }
+          }
+          DelegateChoice { roleValue: "ajustes"
+            Icone { alto: bar.altura - 12; tamanho: bar.ico; glifo: "\uf013"; largura: Math.round(42 * bar.esc); onToque: bar.mostrar("config") }
+          }
+  }
+
+  component OrdemEditor: Column {      // ordem e visibilidade dos itens de um lado da barra
+    id: oe
+    property string titulo: ""
+    property string chave: ""
+    property var todos: []
+    property var nomes: bar.nomesItens
+    readonly property var lista: bar.lado(chave)
+    width: parent ? parent.width : 0; spacing: 6
+    Txt { text: oe.titulo; color: bar.cSub; font.pixelSize: Visual.fs(16); width: parent.width; wrapMode: Text.Wrap }
+    Repeater { model: oe.lista
+      Rectangle { required property var modelData; required property int index
+        width: oe.width; height: 52; radius: 14; color: bar.cCartao; opacity: modelData.on ? 1 : 0.55
+        Txt { x: 14; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Visual.fs(17); text: oe.nomes[modelData.k] || modelData.k }
+        Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+          Icone { glifo: "\uf0ec"; largura: 52; alto: 48; tamanho: 18; cor: bar.cFoam; onToque: bar.trocarLado(oe.chave, index) }
+          Icone { glifo: "\uf062"; largura: 56; alto: 48; tamanho: 18; cor: index > 0 ? bar.cTexto : bar.cMudo; onToque: bar.moverItem(oe.chave, oe.todos, index, -1) }
+          Icone { glifo: "\uf063"; largura: 56; alto: 48; tamanho: 18; cor: index < oe.lista.length - 1 ? bar.cTexto : bar.cMudo; onToque: bar.moverItem(oe.chave, oe.todos, index, 1) }
+          Icone { glifo: modelData.on ? "\uf06e" : "\uf070"; largura: 56; alto: 48; tamanho: 20; cor: modelData.on ? bar.cRose : bar.cMudo; onToque: bar.alternarItem(oe.chave, oe.todos, index) } } } }
+  }
+
+  component Pagina: Flickable {        // página rolável das configurações (nome = valor de cfg.sub); os filhos entram numa coluna
+    id: pg
+    property string nome: ""
+    readonly property bool mostra: cfg.sub === nome
+    default property alias itens: col.data
+    anchors.top: cabCfg.bottom; anchors.topMargin: 10; anchors.bottom: parent.bottom
+    width: parent.width; clip: true; contentHeight: col.height; boundsBehavior: Flickable.StopAtBounds
+    enabled: mostra
+    opacity: mostra ? 1 : 0
+    visible: opacity > 0.01
+    scale: Visual.escT(mostra)
+    transform: Translate { x: (pg.nome === "" ? -1 : 1) * Visual.offX(pg.mostra)
+      Behavior on x { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } } }
+    Behavior on opacity { NumberAnimation { duration: Visual.durT(); easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: Visual.durT(); easing.type: Visual.ease() } }
+    Column { id: col; width: parent.width; spacing: 14 }
+  }
+
+  // ---------- dados (só consulta o que está visível) ----------
+  Timer { interval: Visual.relogio === "seg" ? 1000 : 10000; running: true; repeat: true; onTriggered: bar.agora = new Date() }
+  Dados { id: dTags;  comando: [bar.ctl, "tags"]; cada: 800; function onRecebeu(t) { bar.lerTags(t) } }
+  Timer { id: atualizaTag; interval: 250; repeat: false; onTriggered: dTags.atualizar() }
+  Dados { id: dBat;   comando: ["tx-ctl", "bat"];     cada: 60000 }
+  Dados { id: dClima; comando: ["tx-ctl", "weather"]; cada: 1200000 }
+  Dados { id: dSis;   comando: ["tx-ctl", "sys"];     cada: 5000; ativo: bar.aberto || bar.noBarra.indexOf("ram") >= 0 }
+  Dados { id: dVol;   comando: ["tx-ctl", "vol"];     cada: 4000; ativo: bar.aberto || bar.noBarra.indexOf("vol") >= 0 }
+  Dados { id: dBri;   comando: ["tx-ctl", "bri"];     cada: 4000; ativo: bar.aberto || bar.noBarra.indexOf("bri") >= 0 }
+  Dados { id: dTog;   comando: ["tx-ctl", "toggles"]; cada: 4000; ativo: bar.aberto }
+  Dados { id: dGpu;   comando: ["tx-gpu", "show"];    cada: 600000; ativo: bar.aberto && cfg.sub === "sessao" }
+  Dados { id: dWifi;  comando: ["tx-ctl", "wifi"];    cada: 15000; ativo: bar.aberto }
+  Dados { id: dRad;   comando: [bar.ctl, "radios"];   cada: bar.aberto ? 4000 : 30000; ativo: bar.aberto || bar.redeNaBarra }
+  Dados { id: dCidade; comando: [bar.ctl, "cidade"]; cada: 3600000; ativo: bar.aberto && bar.vista === "config" && cfg.sub === "clima"
+    onRecebeu: function (t) { bar.cidadeSalva = t.trim() } }
+  Timer { id: atrasoClima; interval: 1500; onTriggered: dClima.atualizar() }
+  Timer { id: atrasoRad; interval: 900; onTriggered: dRad.atualizar() }
+  Timer { id: atrasoTog; interval: 700; onTriggered: dTog.atualizar() }
+
+  Timer { id: orient; interval: 150; onTriggered: Quickshell.execDetached(["tx-ctl", "orient"]) }
+  Timer { id: recVis; interval: 1500; onTriggered: Visual.recarregar() }
+
+  // ---------- barra ----------
+  MouseArea { width: parent.width; height: bar.altura; onClicked: bar.mostrar("paginas") }
+
+  // ---------- barra: uma pílula só; o miolo fica livre para o recorte da câmera ----------
+  Rectangle {
+    id: pilula
+    x: Visual.margem; width: parent.width - 2 * Visual.margem
+    y: (bar.altura - height) / 2; height: bar.altura - 12
+    radius: Visual.forma === "pilula" ? height / 2 : Visual.forma === "medio" ? 16 : 4
+    color: bar.cFundo; border.width: Visual.borda; border.color: bar.cCartao
+    Behavior on color { ColorAnimation { duration: 250 } }
+
+    Row { id: esq; anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+      Repeater { model: modEsq; delegate: ItensBarra {} }
+    }
+
+    Rectangle {                        // contorno do recorte da câmera: só aparece em Configurações > Barra
+      visible: bar.aberto && bar.vista === "config" && cfg.sub === "barra"
+      anchors.centerIn: parent; width: Visual.cutout; height: parent.height - 10; radius: 8
+      color: "transparent"; border.width: 2; border.color: bar.cLove }
+
+    Row { id: dir; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+      Repeater { model: modDir; delegate: ItensBarra {} }
     }
   }
 }
@@ -1532,7 +1571,7 @@ PanelWindow {
           Process { id: pCola; command: ["sh", "-c", "timeout -s KILL 5 termux-clipboard-get </dev/null"]
             stdout: StdioCollector { onStreamFinished: { var g = Array.from(text.trim())[0]; if (g) bar.visual("menu", g) } } }
         }
-        OrdemEditor { titulo: "itens da esquerda (setas mudam a ordem, o olho liga ou desliga)"; chave: "esq_itens"; todos: bar.todosEsq }
+        OrdemEditor { titulo: "itens da esquerda (setas: ordem · ⇄ manda pro outro lado · olho liga/desliga)"; chave: "esq_itens"; todos: bar.todosEsq }
         OrdemEditor { titulo: "itens da direita"; chave: "dir_itens"; todos: bar.todosDir }
       }
       Pagina { nome: "clima"
