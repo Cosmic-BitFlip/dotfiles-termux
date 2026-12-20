@@ -742,7 +742,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Background
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
     anchors { top: true; bottom: true; left: true; right: true }
-    exclusiveZone: 0
+    exclusiveZone: -1   // cobre tudo, inclusive sob a barra e o teclado (senão a transparência mostra o vazio)
     focusable: false
     color: "transparent"
     mask: Region { item: vazioFundo }   // fundo não intercepta toque

@@ -255,7 +255,7 @@ kbd_start(){  # teclado do tamanho do svkbd (5 linhas ~ 5/14 da tela) e com o te
   # -o: o wvkbd imprime cada tecla; o tx-kbdfeel le isso e faz som/vibracao conforme os ajustes
   # (a pipeline fica num sh: pkill -x wvkbd-mobintl continua acertando so o teclado).
   setsid -f sh -c 'if command -v tx-kbdfeel >/dev/null 2>&1; then wvkbd-mobintl -o "$@" | tx-kbdfeel; else wvkbd-mobintl "$@"; fi' _ \
-    -H "$hp" -L "$hl" --fn "DejaVu Sans Bold $fonte" --corner-radius 0 -R 0 --bg-alpha "$a" --no-popup \
+    -H "$hp" -L "$hl" --fn "DejaVu Sans Bold $fonte" --corner-radius 0 -R 0 --alpha "$a" --bg-alpha "$a" --no-popup \
     "${au[@]}" "${ex[@]}" "${cor[@]}" </dev/null >/dev/null 2>&1
   # kbd.started: o tx-supervise sabe que ele deve estar de pe.
   # kbd: "visivel por pedido manual" (no modo auto o wvkbd mostra/esconde sozinho e nao reporta o estado)

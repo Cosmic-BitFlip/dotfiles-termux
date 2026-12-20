@@ -1,0 +1,85 @@
+diff --git a/keyboard.c b/keyboard.c
+index 88fb563..a97f6f3 100644
+--- a/keyboard.c
++++ b/keyboard.c
+@@ -4,6 +4,9 @@
+ #include <stdio.h>
+ #include <sys/mman.h>
+ #include <ctype.h>
++#include <signal.h>
++#include <stdlib.h>
++#include <unistd.h>
+ #include <time.h>
+ #include "keyboard.h"
+ #include <linux/input-event-codes.h>
+@@ -539,6 +542,17 @@ kbd_press_key(struct kbd *kb, struct key *k, uint32_t time)
+             }
+         }
+         break;
++    case Hide: {
++        /* tx: esconde pelo proprio teclado. O SIGUSR1 vai pro signalfd do main.c;
++         * o arquivo kbd e o estado "visivel" que o tx-ctl usa para alternar. */
++        const char *xc = getenv("XDG_CACHE_HOME"), *hm = getenv("HOME");
++        char pth[512] = "";
++        if (xc && *xc) snprintf(pth, sizeof pth, "%s/tx/kbd", xc);
++        else if (hm) snprintf(pth, sizeof pth, "%s/.cache/tx/kbd", hm);
++        if (pth[0]) unlink(pth);
++        kill(getpid(), SIGUSR1);
++        break;
++    }
+     case Copy:
+         // copy code as unicode chr by setting a temporary keymap
+         kb->last_swipe = kb->last_press = k;
+diff --git a/keyboard.h b/keyboard.h
+index 69bdcea..251f59d 100644
+--- a/keyboard.h
++++ b/keyboard.h
+@@ -24,6 +24,7 @@ enum key_type {
+ 	NextLayer, // Layout switch to the next layout in the layers sequence
+ 	Compose,   // Compose modifier key, switches to a specific associated layout
+ 	           // upon next keypress
++	Hide,      // tx: esconde o teclado (como o SIGUSR1) e limpa o estado do tx-ctl
+ 	EndRow,    // Incidates the end of a key row
+ 	Last,      // Indicated the end of a layout
+ };
+diff --git a/layout.mobintl.h b/layout.mobintl.h
+index 2307de7..862711f 100644
+--- a/layout.mobintl.h
++++ b/layout.mobintl.h
+@@ -220,9 +220,10 @@ static struct key keys_full[] = {
+   {"⌫", "⌫", 1.5, Code, KEY_BACKSPACE, .scheme = 1},
+   {"", "", 0.0, EndRow},
+ 
++  {"▾", "▾", 1.0, Hide, .scheme = 1},
+   {"?123", "?123", 1.5, NextLayer, .scheme = 1},
+   {",", ",", 1.0, Code, KEY_COMMA},
+-  {"", "", 5.0, Code, KEY_SPACE},
++  {"", "", 4.0, Code, KEY_SPACE},
+   {".", ".", 1.0, Code, KEY_DOT},
+   {"↲ Enter", "↲ Enter", 1.5, Code, KEY_ENTER, .scheme = 1},
+   {"", "", 0.0, Last},
+@@ -291,10 +292,11 @@ static struct key keys_full_wide[] = {
+   {"⌫", "⌫", 1.5, Code, KEY_BACKSPACE, .scheme = 1},
+   {"", "", 0.0, EndRow},
+ 
++  {"▾", "▾", 1.0, Hide, .scheme = 1},
+   {"⌨͕", "⌨͔", 1.5, NextLayer, .scheme = 1},
+   {"Cmp", "Cmp", 1.0, Compose, .scheme = 1},
+   {",", "'", 1.0, Code, KEY_COMMA, &layouts[ComposeMath]},
+-  {"", "Tab", 4.0, Code, KEY_SPACE},
++  {"", "Tab", 3.0, Code, KEY_SPACE},
+   {".", "?", 1.0, Code, KEY_DOT, &layouts[ComposePunctuation]},
+   {"Enter", "Enter", 1.5, Code, KEY_ENTER, .scheme = 1},
+ 
+@@ -350,9 +352,10 @@ static struct key keys_special[] = {
+   {"⌫", "⌫", 1.5, Code, KEY_BACKSPACE, .scheme = 1},
+   {"", "", 0.0, EndRow},
+ 
++  {"▾", "▾", 1.0, Hide, .scheme = 1},
+   {"ABC", "ABC", 1.5, BackLayer, .scheme = 1},
+   {",", ",", 1.0, Code, KEY_COMMA},
+-  {"", "", 5.0, Code, KEY_SPACE},
++  {"", "", 4.0, Code, KEY_SPACE},
+   {".", ".", 1.0, Code, KEY_DOT},
+   {"↲ Enter", "↲ Enter", 1.5, Code, KEY_ENTER, .scheme = 1},
+   {"", "", 0.0, Last},

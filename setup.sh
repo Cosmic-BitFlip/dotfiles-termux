@@ -99,16 +99,20 @@ fi
 
 # wvkbd (teclado virtual Wayland). No Android não há POSIX shm: o binário do
 # repo já é o build com o patch memfd_create; sem ele, compila da fonte.
-if [ -x "$R/prebuilt/wvkbd-mobintl" ]; then
+KREV=$(cat "$R"/wvkbd/*.patch | cksum | cut -d' ' -f1)   # binário do repo só vale se foi feito com estes patches
+if [ -x "$R/prebuilt/wvkbd-mobintl" ] && [ "$(cat "$R/prebuilt/wvkbd-mobintl.rev" 2>/dev/null)" = "$KREV" ]; then
   say "wvkbd-mobintl (binário do repo)"
   install -Dm755 "$R/prebuilt/wvkbd-mobintl" "$PREFIX/bin/wvkbd-mobintl"
-elif ! command -v wvkbd-mobintl >/dev/null; then
+else
   say "wvkbd-mobintl (compilando)"
   git clone -q --depth 1 https://github.com/jjsullivan5196/wvkbd.git "$T/wvkbd" \
     && git -C "$T/wvkbd" apply "$R/wvkbd/shm-android.patch" \
     && git -C "$T/wvkbd" apply "$R/wvkbd/tx-keyboard.patch" \
+    && git -C "$T/wvkbd" apply "$R/wvkbd/hide-key.patch" \
     && make -C "$T/wvkbd" CC=clang LAYOUT=mobintl wvkbd-mobintl \
-    && install -m755 "$T/wvkbd/wvkbd-mobintl" "$PREFIX/bin/" || echo "AVISO: wvkbd falhou"
+    && install -m755 "$T/wvkbd/wvkbd-mobintl" "$PREFIX/bin/" \
+    && install -Dm755 "$T/wvkbd/wvkbd-mobintl" "$R/prebuilt/wvkbd-mobintl" && echo "$KREV" > "$R/prebuilt/wvkbd-mobintl.rev" \
+    || { echo "AVISO: wvkbd falhou"; [ -x "$R/prebuilt/wvkbd-mobintl" ] && install -Dm755 "$R/prebuilt/wvkbd-mobintl" "$PREFIX/bin/wvkbd-mobintl"; }
 fi
 
 say "arquivos (backup do que existir em $B)"
