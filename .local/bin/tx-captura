@@ -1,0 +1,47 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# tx-captura print | rec
+F=$HOME/.config/tx/visual
+C=$HOME/.cache/tx; mkdir -p "$C"
+cfg(){ v=$(sed -n "s/^$1=//p" "$F" 2>/dev/null | tail -1); printf %s "${v:-$2}"; }
+pasta(){ d=$(cfg "$1" "$2"); d=${d/#\~/$HOME}; mkdir -p "$d" && printf %s "$d"; }
+aviso(){ notify-send "Captura" "$1" 2>/dev/null; }
+midia(){ command -v termux-media-scan >/dev/null && timeout -s KILL 5 termux-media-scan "$1" >/dev/null 2>&1; }
+barra(){ timeout 3 quickshell ipc -c tx call panel barra "$1" >/dev/null 2>&1; }
+
+gravando(){ p=$(cat "$C/rec.pid" 2>/dev/null); [ -n "$p" ] && [ "$(cat /proc/$p/comm 2>/dev/null)" = wf-recorder ]; }
+
+case $1 in
+  print)
+    command -v grim >/dev/null || { aviso "grim não instalado (rode o setup.sh)"; exit 1; }
+    d=$(pasta cap_fotos '~/Pictures') || { aviso "pasta de prints inválida"; exit 1; }
+    f=$d/print-$(date +%Y%m%d-%H%M%S).png
+    sleep "$(cfg cap_espera 0)"; sleep 0.7   # tempo do painel fechar
+    [ "$(cfg cap_barra 1)" = 0 ] && { trap 'barra 1' EXIT; barra 0; sleep 0.3; }
+    if grim "$f" 2>"$C/print.log"; then
+      [ "$(cfg cap_copiar 0)" = 1 ] && wl-copy -t image/png < "$f"
+      midia "$f"; aviso "print salvo em $f"
+    else aviso "print falhou (veja ~/.cache/tx/print.log)"; fi ;;
+  rec)
+    if gravando; then
+      kill -TERM "$p"
+      for i in $(seq 50); do gravando || break; sleep 0.2; done
+      f=$(cat "$C/rec.arquivo"); rm -f "$C/rec.pid"; midia "$f"; aviso "gravação salva em $f"
+      exit 0
+    fi
+    command -v wf-recorder >/dev/null || { aviso "wf-recorder não instalado (rode o setup.sh)"; exit 1; }
+    d=$(pasta cap_videos '~/Movies') || { aviso "pasta de vídeos inválida"; exit 1; }
+    f=$d/tela-$(date +%Y%m%d-%H%M%S).$(cfg cap_ext mp4)
+    a=(--no-dmabuf -y -f "$f" -c libx264 -x yuv420p -r "$(cfg cap_fps 30)"
+       -p preset=ultrafast -p "crf=$(cfg cap_crf 26)" -F 'scale=trunc(iw/2)*2:trunc(ih/2)*2')
+    if [ "$(cfg cap_audio 1)" = 1 ]; then
+      pactl info >/dev/null 2>&1 || pulseaudio --start >/dev/null 2>&1
+      s=$(pactl get-default-sink 2>/dev/null)
+      [ -n "$s" ] && a+=("--audio=$s.monitor" -C aac) || aviso "sem PulseAudio: gravando sem som"
+    fi
+    sleep 0.7
+    setsid wf-recorder "${a[@]}" </dev/null >"$C/rec.log" 2>&1 &
+    echo $! > "$C/rec.pid"; printf %s "$f" > "$C/rec.arquivo"
+    sleep 1.5
+    gravando || { rm -f "$C/rec.pid"; aviso "gravação falhou (veja ~/.cache/tx/rec.log)"; exit 1; } ;;
+  *) echo "uso: tx-captura print|rec" >&2; exit 1 ;;
+esac

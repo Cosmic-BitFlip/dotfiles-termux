@@ -101,7 +101,8 @@ weather(){
   echo "{\"t\":\"${t:-?}\",\"c\":\"${c:-sem dados}\",\"f\":\"${f:-?}\",\"w\":\"${wd:-?}\",\"h\":\"${h:-?}\",\"l\":\"${l}\"}"
 }
 toggles(){
-  echo "{\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0),\"modo\":\"$(sed -n 's/^touchMode=//p' "${PREFIX:-}/var/run/tx-home/prefs" 2>/dev/null)\"}"
+  r=$(cat "$HOME/.cache/tx/rec.pid" 2>/dev/null); r=$([ -n "$r" ] && [ "$(cat /proc/$r/comm 2>/dev/null)" = wf-recorder ] && echo 1 || echo 0)
+  echo "{\"rec\":$r,\"torch\":$([ -f "$C/torch" ] && echo 1 || echo 0),\"pad\":$([ -f "$C/pad" ] && echo 1 || echo 0),\"modo\":\"$(sed -n 's/^touchMode=//p' "${PREFIX:-}/var/run/tx-home/prefs" 2>/dev/null)\"}"
 }
 wifi(){
   j=$(timeout -s KILL 8 termux-wifi-connectioninfo </dev/null 2>/dev/null | tr -d '\n' | sed 's/": */":/g')

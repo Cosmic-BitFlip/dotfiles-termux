@@ -153,6 +153,7 @@ done
 # build_src nome url tag
 build_src(){
   git clone -q --depth 1 --branch "$3" "$2" "$T/$1" || return 1
+  if [ -f "$R/tools/captura-patch.py" ]; then python3 "$R/tools/captura-patch.py" "$1" "$T/$1" || return 1; fi
   # o Android nao tem /tmp gravavel
   grep -rl '"/tmp/' "$T/$1" --include='*.c' 2>/dev/null | xargs -r sed -i "s#\"/tmp/#\"$PREFIX/tmp/#g"
   meson setup "$T/$1/build" "$T/$1" --prefix="$PREFIX" --libdir=lib --buildtype=release "${@:4}" >"$T/$1.log" 2>&1 \
@@ -168,6 +169,18 @@ fi
 grep -qaP '\x00/tmp/wl-copy-buffer' "$(command -v wl-copy)" 2>/dev/null && rm -f "$PREFIX/bin/wl-copy" "$PREFIX/bin/wl-paste"
 command -v wl-copy >/dev/null || build_src wl-clipboard https://github.com/bugaevc/wl-clipboard.git v2.2.1 || install -m755 "$T/wl-clipboard/build/src/wl-copy" "$T/wl-clipboard/build/src/wl-paste" "$PREFIX/bin/" || echo "AVISO: wl-clipboard falhou"
 command -v wtype >/dev/null || build_src wtype https://github.com/atx/wtype.git v0.4 || echo "AVISO: wtype falhou"
+
+say "captura de tela: grim e wf-recorder (só se faltarem)"
+if [ "$SKIP_PKGS" != 1 ]; then
+  for p in grim wf-recorder; do command -v $p >/dev/null || pkg install -y $p >/dev/null 2>&1 || true; done
+  if ! command -v grim >/dev/null || ! command -v wf-recorder >/dev/null; then
+    for p in ffmpeg libpng libpixman libgbm libdrm pulseaudio wayland-protocols; do pkg install -y $p >/dev/null 2>&1 || echo "AVISO: pacote $p"; done
+  fi
+fi
+command -v grim >/dev/null || build_src grim https://github.com/emersion/grim.git v1.4.0 \
+  -Dc_link_args=-landroid-wordexp -Dwerror=false -Djpeg=disabled -Dman-pages=disabled || echo "AVISO: grim falhou"
+command -v wf-recorder >/dev/null || build_src wf-recorder https://github.com/ammen99/wf-recorder.git master \
+  -Dpulse=enabled -Dpipewire=disabled || echo "AVISO: wf-recorder falhou"
 
 say "tx-home: libtxshim, ponte de toque"
 mkdir -p "$PREFIX/var/run/tx-home" "$PREFIX/lib/mango-termux" "$HOME/.local/share/tx-home"

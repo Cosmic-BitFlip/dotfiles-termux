@@ -54,9 +54,9 @@ PanelWindow {
   readonly property int mDir: 14 + ((cartoes && Visual.p_lado === "dir") ? larguraLateral : 0)
   readonly property real larguraUtil: Math.max(260, cx.width - mEsq - mDir)
   readonly property var todosAbas: ["rede", "midia", "sistema", "clima", "notif", "agenda", "janela"]
-  readonly property var todosTog: ["wifi", "bt", "lanterna", "toque", "dnd", "terminal", "config", "aviao", "dados", "teclado"]
+  readonly property var todosTog: ["wifi", "bt", "lanterna", "toque", "dnd", "terminal", "config", "aviao", "dados", "teclado", "print", "rec"]
   readonly property var nomesAbas: ({ rede: "rede", midia: "mídia", sistema: "sistema", clima: "clima", notif: "notificações", agenda: "agenda", janela: "janelas" })
-  readonly property var nomesTog: ({ wifi: "Wi-Fi", bt: "Bluetooth", lanterna: "lanterna", toque: "modo de toque", dnd: "não perturbar", terminal: "terminal", config: "ajustes", aviao: "modo avião", dados: "dados móveis", teclado: "teclado" })
+  readonly property var nomesTog: ({ wifi: "Wi-Fi", bt: "Bluetooth", lanterna: "lanterna", toque: "modo de toque", dnd: "não perturbar", terminal: "terminal", config: "ajustes", aviao: "modo avião", dados: "dados móveis", teclado: "teclado", print: "print", rec: "gravar tela" })
   readonly property var ocultosPadrao: ["redes", "aviao", "dados", "teclado", "vol", "bri", "ram", "dnd", "ajustes"]   // itens novos que entram desligados em listas já salvas
   readonly property var abasAtivas: lerOrdem(Visual.p_abas, todosAbas).filter(function (x) { return x.on }).map(function (x) { return x.k })
   readonly property var togAtivos: lerOrdem(Visual.p_toggles, todosTog).filter(function (x) { return x.on }).map(function (x) { return x.k })
@@ -200,13 +200,17 @@ PanelWindow {
     var m = ({ direct: ["\udb81\udf41", "toque"], trackpad: ["\udb81\udff8", "trackpad"], simulated: ["\udb80\udf7d", "mouse"] })[tg.modo]
     return m || ["\uf25a", "modo"]
   }
+  property bool semBarra: false       // print sem a barra
   function togGlifo(k) {
+    if (k === "print") return "\uf030"
+    if (k === "rec") return tg.rec === 1 ? "\uf04d" : "\uf03d"
     return k === "wifi" ? "\uf1eb" : k === "bt" ? "\uf294" : k === "lanterna" ? "\uf0eb" : k === "toque" ? togToque()[0]
          : k === "dnd" ? (pausado ? "\uf1f6" : "\uf0f3") : k === "terminal" ? "\uf120" : k === "config" ? "\uf013"
          : k === "aviao" ? "\uf072" : k === "dados" ? "\uf012" : "\uf11c"
   }
   function togNome(k) { return k === "toque" ? togToque()[1] : (nomesTog[k] || k) }
   function togLigado(k) {
+    if (k === "rec") return tg.rec === 1
     return (k === "wifi" || k === "bt" || k === "aviao" || k === "dados") ? radioOn(k) : k === "lanterna" ? tg.torch === 1 : k === "dnd" ? pausado : false
   }
   function togEstado(k) {
@@ -215,6 +219,7 @@ PanelWindow {
     return ""
   }
   function togAcao(k) {
+    if (k === "print" || k === "rec") { aberto = false; Quickshell.execDetached(["tx-captura", k]); return }
     if (k === "wifi" || k === "bt" || k === "aviao" || k === "dados") { radio(k); return }
     if (k === "lanterna") { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); atrasoTog.restart() }
     else if (k === "toque") { Quickshell.execDetached(["tx-ctl", "touchmode"]); atrasoTog.restart() }
@@ -714,6 +719,7 @@ PanelWindow {
   // ---------- barra: uma pílula só; o miolo fica livre para o recorte da câmera ----------
   Rectangle {
     id: pilula
+    visible: !bar.semBarra
     x: Visual.margem; width: parent.width - 2 * Visual.margem
     y: (bar.altura - height) / 2; height: bar.altura - 12
     radius: Visual.forma === "pilula" ? height / 2 : Visual.forma === "medio" ? 16 : 4
@@ -861,6 +867,7 @@ PanelWindow {
   }
   IpcHandler {                         // atalhos do compositor / terminal
     target: "panel"
+    function barra(v: int): void { bar.semBarra = v === 0 }
     function visao(): void { if (bar.visaoAberta) bar.visaoAberta = false; else pJan.running = true }
     function visaoFechar(): void { bar.visaoAberta = false }
     function apps(): void { bar.aberto = false; bar.appsAberto = true }
@@ -1097,9 +1104,9 @@ PanelWindow {
             MouseArea { anchors.fill: parent; onClicked: { bar.tocar(); bar.radio("bt") } } }
           }
           Row { spacing: 6
-            Icone { glifo: "\uf0eb"; largura: 128; alto: 84; tamanho: 32; fundo: bar.tg.torch === 1 ? bar.cPine : bar.cCartao
+            Icone { glifo: "\uf0eb"; largura: 92; alto: 84; tamanho: 32; fundo: bar.tg.torch === 1 ? bar.cPine : bar.cCartao
               onToque: { Quickshell.execDetached(["setsid", "-f", "sh", "-c", "exec tx-ctl torch </dev/null >/dev/null 2>&1"]); dTog.atualizar() } }
-            Item { id: botaoToque; width: 128; height: 84
+            Item { id: botaoToque; width: 92; height: 84
               readonly property var m: ({ direct: ["\udb81\udf41", "toque", Tema.foam], trackpad: ["\udb81\udff8", "trackpad", Tema.iris],
                                           simulated: ["\udb80\udf7d", "mouse", Tema.gold] })[bar.tg.modo] || ["\uf25a", "modo", bar.cTexto]
               Rectangle { anchors.fill: parent; anchors.margins: 3; radius: 16; color: bar.cCartao; border.width: 2; border.color: botaoToque.m[2] }
@@ -1108,11 +1115,13 @@ PanelWindow {
                 Txt { anchors.horizontalCenter: parent.horizontalCenter; text: botaoToque.m[1]; color: botaoToque.m[2]; font.pixelSize: Visual.fs(14) } }
               Timer { id: releTog; interval: 700; onTriggered: dTog.atualizar() }
               MouseArea { anchors.fill: parent; onClicked: { Quickshell.execDetached(["tx-ctl", "touchmode"]); releTog.restart() } } }
-            Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 128; alto: 84; tamanho: 32; fundo: bar.pausado ? bar.cPine : bar.cCartao
+            Icone { glifo: bar.pausado ? "\uf1f6" : "\uf0f3"; largura: 92; alto: 84; tamanho: 32; fundo: bar.pausado ? bar.cPine : bar.cCartao
               onToque: bar.alternarDnd() }
-            Icone { glifo: "\uf120"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao
+            Icone { glifo: bar.togGlifo("print"); largura: 92; alto: 84; tamanho: 32; fundo: bar.cCartao; onToque: bar.togAcao("print") }
+            Icone { glifo: bar.togGlifo("rec"); largura: 92; alto: 84; tamanho: 32; fundo: bar.tg.rec === 1 ? bar.cLove : bar.cCartao; onToque: bar.togAcao("rec") }
+            Icone { glifo: "\uf120"; largura: 92; alto: 84; tamanho: 32; fundo: bar.cCartao
               onToque: { Quickshell.execDetached(["foot"]); bar.aberto = false } }
-            Icone { glifo: "\uf013"; largura: 128; alto: 84; tamanho: 32; fundo: bar.cCartao
+            Icone { glifo: "\uf013"; largura: 92; alto: 84; tamanho: 32; fundo: bar.cCartao
               onToque: bar.vista = "config" }
           }
         }
@@ -1318,7 +1327,7 @@ PanelWindow {
       readonly property real cw: width                              // largura útil (muda com as abas laterais)
       readonly property real cw2: Math.floor((width - 12) / 2)
       readonly property real cw4: Math.floor((width - 30) / 4)
-      readonly property bool teclado: busca || (bar.vista === "config" && ["", "barra", "notif", "presets", "clima"].indexOf(sub) >= 0)
+      readonly property bool teclado: busca || (bar.vista === "config" && ["", "barra", "notif", "presets", "clima", "captura"].indexOf(sub) >= 0)
       property string sub: ""      // "" = menu | tiling | wall | sessao | tema | barra | aparencia | comp
       property string armado: ""   // botão perigoso esperando o segundo toque
       property bool   busca: false // painel de busca do wallhaven
@@ -1599,6 +1608,17 @@ PanelWindow {
         OrdemEditor { titulo: "botões do Início"; chave: "p_toggles"; todos: bar.todosTog; nomes: bar.nomesTog }
         Txt { width: parent.width; wrapMode: Text.Wrap; color: bar.cMudo; font.pixelSize: Visual.fs(14)
           text: "Com root, Wi-Fi, Bluetooth, dados e modo avião ligam e desligam direto; sem root o botão abre o painel do Android. Também dá para abrir uma aba pelo terminal: quickshell ipc -c tx call panel aba rede" }
+      }
+      Pagina { nome: "captura"
+        Repeater { model: [ { k: "cap_fotos", t: "pasta dos prints" }, { k: "cap_videos", t: "pasta das gravações" } ]
+          Column { required property var modelData; width: parent.width; spacing: 6
+            Txt { text: modelData.t + " (Enter salva)"; color: bar.cSub; font.pixelSize: Visual.fs(16) }
+            Rectangle { width: parent.width; height: 52; radius: 16; color: bar.cCartao
+              TextInput { anchors.fill: parent; anchors.margins: 12; color: bar.cTexto; clip: true; font.family: bar.fonte; font.pixelSize: Visual.fs(18); selectByMouse: true
+                text: Visual[modelData.k]
+                onEditingFinished: if (text.trim() !== "" && text.trim() !== Visual[modelData.k]) Visual.definir(modelData.k, text.trim())
+                onActiveFocusChanged: Quickshell.execDetached(["tx-ctl", activeFocus ? "kbdshow" : "kbdhide"]) } } } }
+        Repeater { model: Catalogo.filtrar("captura"); Linha { required property var modelData; d: modelData } }
       }
       Pagina { nome: "toque"
         Repeater { model: Catalogo.filtrar("toque"); Linha { required property var modelData; d: modelData } }

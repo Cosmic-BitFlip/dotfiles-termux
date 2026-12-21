@@ -31,6 +31,7 @@ Singleton {
     { sub: "teclado", g: "\uf11c", t: "Teclado", tags: "wvkbd digitar teclas som clique vibrar vibracao haptico feedback automatico altura tamanho fonte opacidade sobrepor" },
     { sub: "clima", g: "\uf0c2", t: "Clima e local", tags: "cidade localizacao gps wttr previsao tempo" },
     { sub: "notif", g: "\uf0f3", t: "Notificações", tags: "avisos cartoes nao perturbe" },
+    { sub: "captura", g: "\uf030", t: "Captura", tags: "print screenshot gravar tela video pasta audio" },
     { sub: "presets", g: "\uf0c7", t: "Presets", tags: "salvar perfis conjuntos aparencia" }
   ]
   function titulo(sub) {
@@ -105,6 +106,13 @@ Singleton {
     o("gestos", "3 dedos para a esquerda", "g_left", gestoAcoes),
     o("gestos", "3 dedos para a direita", "g_right", gestoAcoes),
     // ---- notificações ----
+    o("captura", "esperar antes do print", "cap_espera", [{ t: "não", v: 0 }, { t: "3 s", v: 3 }, { t: "5 s", v: 5 }, { t: "10 s", v: 10 }]),
+    o("captura", "barra no print", "cap_barra", [{ t: "mostrar", v: 1 }, { t: "esconder", v: 0 }]),
+    o("captura", "copiar o print", "cap_copiar", sn),
+    o("captura", "gravar o som (PulseAudio)", "cap_audio", sn),
+    o("captura", "quadros por segundo", "cap_fps", [{ t: "15", v: 15 }, { t: "30", v: 30 }, { t: "60", v: 60 }]),
+    o("captura", "qualidade do vídeo", "cap_crf", [{ t: "alta", v: 20 }, { t: "média", v: 26 }, { t: "leve", v: 32 }]),
+    o("captura", "formato do vídeo", "cap_ext", [{ t: "mp4", v: "mp4" }, { t: "mkv", v: "mkv" }]),
     o("notif", "posição dos cartões", "notif_pos", [{ t: "esquerda", v: "esquerda" }, { t: "centro", v: "centro" }, { t: "direita", v: "direita" }]),
     s("notif", "tempo na tela (quando o app não define)", "notif_seg", 2, 20, 1, " s", "duracao"),
     s("notif", "máximo de cartões ao mesmo tempo", "notif_max", 1, 6, 1),
